@@ -3,12 +3,15 @@ import type { TargetModel } from './protocol';
 /**
  * The prompting rules the meta-prompt applies, and where each one comes from.
  *
- * Every rule here rests on one of two kinds of source:
+ * Every rule here rests on one of three kinds of source:
  *
  * - a page of Anthropic's documentation, cited by section heading and anchor;
  * - a passage of Lance Martin's talk "Your Old Prompts Are Making Claude Worse"
  *   (Anthropic, AI Engineer, October 2026), cited by its start and end time in
- *   the talk's transcript, with the words quoted exactly as transcribed.
+ *   the talk's transcript, with the words quoted exactly as transcribed;
+ * - for the Gemini 4 target, a page of Google's Gemini documentation (the
+ *   Gemini API docs in Google AI Studio, or the Gemini Enterprise Agent
+ *   Platform docs on Google Cloud), cited by section heading and anchor.
  *
  * The model that does the refinement is given the rules for the chosen target
  * and cites them by id in its <rationale> block; the app then looks the id up
@@ -28,22 +31,81 @@ export type GuideId =
   | 'sonnet-5-5'
   | 'haiku-5-5'
   | 'prompt-caching'
-  | 'develop-tests';
+  | 'develop-tests'
+  | 'gemini-prompting'
+  | 'gemini-4-start'
+  | 'gemini-migrate'
+  | 'gemini-4-neon'
+  | 'gemini-4-hydrogen';
+
+/** Who wrote a documentation page. */
+export type Publisher = 'Anthropic' | 'Google';
 
 export const DOCS_ROOT = 'https://platform.claude.com/docs/en';
 const PROMPTING = `${DOCS_ROOT}/build-with-claude/prompt-engineering`;
+/** Google's Gemini API documentation, served by Google AI Studio (ai.google.dev redirects here). */
+export const GEMINI_API_DOCS = 'https://aistudio.google.com/docs';
+/** Google Cloud's documentation of the Gemini models on Gemini Enterprise Agent Platform. */
+export const GEMINI_CLOUD_DOCS = 'https://docs.cloud.google.com/gemini-enterprise-agent-platform/models';
 
-export const GUIDES: Record<GuideId, { title: string; url: string }> = {
-  'best-practices': { title: 'Prompting best practices', url: `${PROMPTING}/claude-prompting-best-practices` },
-  'fable-5-2': { title: 'Prompting Claude Fable 5.2', url: `${PROMPTING}/prompting-claude-fable-5-2` },
-  'opus-5-5': { title: 'Prompting Claude Opus 5.5', url: `${PROMPTING}/prompting-claude-opus-5-5` },
-  'sonnet-5-5': { title: 'Prompting Claude Sonnet 5.5', url: `${PROMPTING}/prompting-claude-sonnet-5-5` },
-  'haiku-5-5': { title: 'Prompting Claude Haiku 5.5', url: `${PROMPTING}/prompting-claude-haiku-5-5` },
+/** Where each publisher's pages live. A guide's URL starts with one of its publisher's roots. */
+export const DOCS_ROOTS: Record<Publisher, readonly string[]> = {
+  Anthropic: [DOCS_ROOT],
+  Google: [GEMINI_API_DOCS, GEMINI_CLOUD_DOCS],
+};
+
+export interface Guide {
+  /** The page title as it reads on the page. */
+  title: string;
+  url: string;
+  publisher: Publisher;
+}
+
+export const GUIDES: Record<GuideId, Guide> = {
+  'best-practices': {
+    title: 'Prompting best practices',
+    url: `${PROMPTING}/claude-prompting-best-practices`,
+    publisher: 'Anthropic',
+  },
+  'fable-5-2': { title: 'Prompting Claude Fable 5.2', url: `${PROMPTING}/prompting-claude-fable-5-2`, publisher: 'Anthropic' },
+  'opus-5-5': { title: 'Prompting Claude Opus 5.5', url: `${PROMPTING}/prompting-claude-opus-5-5`, publisher: 'Anthropic' },
+  'sonnet-5-5': { title: 'Prompting Claude Sonnet 5.5', url: `${PROMPTING}/prompting-claude-sonnet-5-5`, publisher: 'Anthropic' },
+  'haiku-5-5': { title: 'Prompting Claude Haiku 5.5', url: `${PROMPTING}/prompting-claude-haiku-5-5`, publisher: 'Anthropic' },
   // Not prompting guides, but the documentation pages behind two talk-sourced rules.
-  'prompt-caching': { title: 'Prompt caching', url: `${DOCS_ROOT}/build-with-claude/prompt-caching` },
+  'prompt-caching': { title: 'Prompt caching', url: `${DOCS_ROOT}/build-with-claude/prompt-caching`, publisher: 'Anthropic' },
   'develop-tests': {
     title: 'Define success criteria and build evaluations',
     url: `${DOCS_ROOT}/test-and-evaluate/develop-tests`,
+    publisher: 'Anthropic',
+  },
+  // Google's pages behind the Gemini 4 rules. Google publishes no prompting
+  // guide for one Gemini 4 model: the prompting page covers Gemini in general
+  // and has a section for Gemini 3, and the Gemini 4 pages are developer and
+  // migration guides with a few points on how to write a prompt.
+  'gemini-prompting': {
+    title: 'Prompt design strategies',
+    url: `${GEMINI_API_DOCS}/prompting-strategies`,
+    publisher: 'Google',
+  },
+  'gemini-4-start': {
+    title: 'Get started with Gemini 4',
+    url: `${GEMINI_CLOUD_DOCS}/start/get-started-with-gemini-4`,
+    publisher: 'Google',
+  },
+  'gemini-migrate': {
+    title: 'Migrate to the latest Gemini models',
+    url: `${GEMINI_CLOUD_DOCS}/migrate`,
+    publisher: 'Google',
+  },
+  'gemini-4-neon': {
+    title: "What's new in Gemini 4 Neon",
+    url: `${GEMINI_API_DOCS}/whats-new-gemini-4-neon`,
+    publisher: 'Google',
+  },
+  'gemini-4-hydrogen': {
+    title: "What's new in Gemini 4 Hydrogen",
+    url: `${GEMINI_API_DOCS}/whats-new-gemini-4-hydrogen`,
+    publisher: 'Google',
   },
 };
 
@@ -121,9 +183,11 @@ export interface PromptRule {
   instruction: string;
   sources: RuleSource[];
   /**
-   * Who the source wrote the rule for: every current Claude model, or one
-   * model. A rule can be applied to a target outside its scope (see
-   * `fable-exception-in-rule`); the UI says so when that happens.
+   * Who the source wrote the rule for: every current Claude model (`all`),
+   * one Claude model, or the Gemini 4 models. A rule can be applied to a
+   * target outside its scope (see `fable-exception-in-rule`, and the
+   * Anthropic rules the Gemini 4 target borrows); the UI says so when that
+   * happens.
    */
   scope: 'all' | Exclude<TargetModel, 'generic'>;
   /** The scope in words, as the user reads it. */
@@ -140,9 +204,17 @@ export const REFINER_EDIT_RULE = 'refiner-edit';
 
 const ALL_MODELS = 'All current Claude models';
 const FABLE_MODELS = 'Claude Fable 5.2 and Claude Mythos 5.2';
+const GEMINI_4_MODELS = 'Gemini 4 Carbon, Neon, Argon and Hydrogen';
+const GEMINI_3_MODELS = 'Gemini 3 models, as Google states it';
+const GEMINI_MODELS = 'Gemini models in general; the section names no model version';
+const GEMINI_3_NOTE =
+  'Google gives this in its section on prompting Gemini 3. It has published no prompt-writing guidance of its own for Gemini 4, so Prompt Refiner applies the Gemini 3 guidance to Gemini 4.';
 
 const bp = (section: string, anchor: string): GuideSource => ({ guide: 'best-practices', section, anchor });
 const talk = (start: string, end: string, quotes: string[]): TalkSource => ({ kind: 'talk', start, end, quotes });
+const gemini = (section: string, anchor: string): GuideSource => ({ guide: 'gemini-prompting', section, anchor });
+const gemini4 = (section: string, anchor: string): GuideSource => ({ guide: 'gemini-4-start', section, anchor });
+const geminiMigrate = (section: string, anchor: string): GuideSource => ({ guide: 'gemini-migrate', section, anchor });
 
 const RULES: PromptRule[] = [
   // --- Prompting best practices: techniques for all current models -----------
@@ -669,6 +741,175 @@ const RULES: PromptRule[] = [
     scope: 'claude-haiku-5-5',
     appliesTo: 'Claude Haiku 5.5',
   },
+
+  // --- Gemini 4: Carbon, Neon, Argon, Hydrogen ---------------------------------
+  // From Google's documentation. Google gives the four models one API design
+  // and the same prompting guidance; they differ in API settings (default
+  // thinking level, xhigh support, output caps), which a prompt cannot set.
+  // Owner-requested rule 1.
+  {
+    id: 'gemini-finish-task',
+    title: 'Carry the task through; ask before risky changes',
+    instruction:
+      'When the prompt sets up multi-step or tool-using work, have it tell the model to carry the task through and to recover from errors itself: retry a transient error, up to a limit if the draft sets one, and after any other error change the approach or the arguments instead of repeating the failed call. Low-risk actions such as reads and searches go ahead. The model pauses to ask before a high-risk change of state, such as a write, or when a decision is the user\'s to make.',
+    sources: [
+      gemini('Execution and reliability', 'execution-and-reliability'),
+      gemini('Interaction and output', 'interaction-and-output'),
+      gemini('System instruction template', 'agentic-si-template'),
+    ],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_MODELS,
+    note: 'Google lists persistence, risk assessment (low-risk reads versus high-risk writes) and when to pause and ask as behaviours to steer in an agent prompt; the retry wording comes from its system instruction template. Asking before a high-risk write is how Prompt Refiner reads that reads-versus-writes distinction.',
+  },
+  {
+    id: 'gemini-reasoning-lines',
+    title: 'Drop written-out reasoning; one line for hard problems',
+    instruction:
+      'Remove instructions that ask the model to outline, plan or detail its reasoning steps in the reply, and chain-of-thought scaffolding such as "think step by step" or a set procedure for how to reason (not the steps of the task itself): Gemini 4 thinks internally before it answers. Keep written steps that are part of what the draft wants delivered, such as a worked solution for a student. When the draft asks for extra effort on a problem that needs heavy reasoning, put that as one short line, "Think very hard before answering."; it costs extra thinking tokens, so do not add it otherwise. Say in the analysis that thinking_level is the main control over reasoning depth: Gemini 4 Carbon and Argon default to medium, Neon and Hydrogen to high, and only Neon and Hydrogen offer xhigh.',
+    sources: [
+      gemini('Enhancing reasoning and planning', 'enhancing-reasoning-and-planning'),
+      geminiMigrate('From Gemini 2.5', 'from-gemini-25'),
+      gemini4('Thinking levels', 'thinking-levels'),
+    ],
+    scope: 'gemini-4',
+    appliesTo: 'Gemini 3 and Gemini 4 models',
+    note: 'Google\'s own Gemini 3 example template still ends with "Remember to think step-by-step before answering."; this rule follows the section that names Gemini 4. "Use simpler prompts instead of complex chain-of-thought prompts" is Google\'s advice for moving from Gemini 2.5 to the current models.',
+  },
+  {
+    id: 'gemini-native-tools',
+    title: 'Declare tools instead of asking for JSON tool calls in text',
+    instruction:
+      'When the draft is a system instruction that has the model write its tool calls as raw JSON text because no tools are declared (for example "to search, reply only with {"tool": "search", "query": ...}"), remove that output protocol and keep what each tool is for and when to use it. Say in the analysis that the app has to declare the tools with function calling, or constrain a JSON reply with structured output, because on Gemini 4 such text tool calls can fail with MALFORMED_FUNCTION_CALL.',
+    sources: [
+      { guide: 'gemini-4-neon', section: 'Migrate from Gemini 3 and earlier', anchor: 'migrate-from-gemini-3' },
+      {
+        guide: 'gemini-4-hydrogen',
+        section: 'Migrate from Gemini 3.8 Flash and earlier',
+        anchor: 'migrate-from-gemini-3-8-flash',
+      },
+    ],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_4_MODELS,
+    note: 'The Neon and Hydrogen pages state this, and both say that Neon, Hydrogen, Carbon and Argon share one Gemini 4 API design. The Carbon and Argon pages do not repeat it.',
+  },
+  {
+    id: 'gemini-sampling-settings',
+    title: 'Take out temperature settings',
+    instruction:
+      'When the draft sets or relies on temperature, top_p or top_k (for example "use temperature 0 so the answers are consistent"), take that out of the prompt and say in the analysis that Gemini 4 ignores custom values for these settings: reasoning depth is set with thinking_level, and a fixed output format with structured output (response_schema).',
+    sources: [
+      gemini4('Sampling parameters', 'sampling-parameters'),
+      gemini('Experiment with model parameters', 'model-parameters'),
+    ],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_4_MODELS,
+  },
+  {
+    id: 'gemini-static-first',
+    title: 'Keep the reusable part of the prompt first',
+    instruction:
+      'When the draft is a system instruction or prompt template that an application sends with many requests, put what is the same for every request first (instructions, tool guidance, reference documents, code) and what changes per request last. Values that change with every request, such as the current time, a request id or a turn counter, do not belong near the top: move them to the end, or take them out and say in the analysis that the application should send them with the request. Gemini 4 caches shared prompt prefixes of 4,096 tokens or more by itself and bills cached input tokens at a 95% discount, so a value that changes near the top makes everything after it be billed at the full rate again. Leave a prompt that is sent once, or that has no changing values, in its order.',
+    sources: [
+      gemini4('Implicit context caching', 'context-caching'),
+      { guide: 'gemini-4-neon', section: 'Migrate from Gemini 3 and earlier', anchor: 'migrate-from-gemini-3' },
+    ],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_4_MODELS,
+    note: 'The 95% discount applies to cache hits on prompts of at least 4,096 tokens. A shorter prompt is not cached, so the order matters for cost only once the reusable part is that long.',
+  },
+  {
+    id: 'gemini-contradictions',
+    title: 'Resolve contradictions; drop irrelevant instructions',
+    instruction:
+      'When two instructions or examples in the draft contradict each other, do not keep both as they stand. If the draft shows which one wins, keep that one; if each holds in different cases, say when each applies. If the draft does not settle it, put one bracketed question in the prompt, such as [which comes first: short replies or full detail?], and point out the conflict in the analysis. Remove an instruction or example that is irrelevant to the task the prompt sets.',
+    sources: [geminiMigrate('Improving model performance', 'improving-model-performance')],
+    scope: 'gemini-4',
+    appliesTo: 'Current Gemini models, Gemini 4 included',
+    note: 'Google gives this as a step of moving to the latest Gemini models: check the system instructions, prompts and few-shot examples for inconsistencies, contradictions, or irrelevant instructions and examples.',
+  },
+  {
+    id: 'gemini-grader-checks',
+    title: 'Grading prompts: criteria two people would apply alike',
+    instruction:
+      'When the draft asks the model to grade or judge output (an evaluator, reviewer or LLM-as-judge prompt), make each criterion clear, consistent and unambiguous: rewrite one that people could read differently, such as an undefined "rate this from 1 to 10" or "is it good?", as a check that two people working separately would apply the same way. Keep a scale whose levels the draft defines.',
+    sources: [geminiMigrate('Improving model performance', 'improving-model-performance')],
+    scope: 'gemini-4',
+    appliesTo: 'Current Gemini models, Gemini 4 included',
+    note: 'Google\'s test for a clear judge instruction is to give it to several people working in isolation: if they judge differently, the instruction is unclear.',
+  },
+  {
+    id: 'gemini-precise-direct',
+    title: 'Precise and direct, without persuasive wording',
+    instruction:
+      'State the goal clearly and concisely. Cut unnecessary words and overly persuasive language: pleading, flattery, and forceful emphasis such as "CRITICAL: You MUST..." become a plain statement of what to do.',
+    sources: [gemini('Core prompting principles', 'core-prompting-principles')],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_3_MODELS,
+    note: GEMINI_3_NOTE,
+  },
+  {
+    id: 'gemini-define-terms',
+    title: 'Explain ambiguous terms',
+    instruction:
+      'When the draft uses a term or parameter that the model could read more than one way, and a wrong reading would change the result (such as "recent", "short" or an internal name), explain it in the prompt with the meaning the draft gives. If the draft does not give one, put a bracketed question in its place, such as [how many days count as "recent"?].',
+    sources: [gemini('Core prompting principles', 'core-prompting-principles')],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_3_MODELS,
+    note: GEMINI_3_NOTE,
+  },
+  {
+    id: 'gemini-verbosity',
+    title: 'Ask outright for a detailed answer',
+    instruction:
+      'Gemini answers directly and briefly by default. When the draft wants a detailed, thorough or conversational answer, say so explicitly in the prompt. A draft that wants a short answer needs no line for it.',
+    sources: [gemini('Core prompting principles', 'core-prompting-principles')],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_3_MODELS,
+    note: GEMINI_3_NOTE,
+  },
+  {
+    id: 'gemini-critical-first',
+    title: 'Role, constraints and format at the top',
+    instruction:
+      'Put the essential constraints on behaviour, the role (persona) and the output format in the system instruction, or, when the draft is a single prompt, at its very beginning, ahead of any long material.',
+    sources: [gemini('Core prompting principles', 'core-prompting-principles')],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_3_MODELS,
+    note: GEMINI_3_NOTE,
+  },
+  {
+    id: 'gemini-delimiters',
+    title: 'One delimiter style, used throughout',
+    instruction:
+      'When a prompt mixes instructions, context, examples and input material, separate the parts with clear delimiters: XML-style tags such as <context> and <task>, or Markdown headings. Choose one of the two and use it consistently throughout the prompt; if the draft already uses one, keep it.',
+    sources: [
+      gemini('Core prompting principles', 'core-prompting-principles'),
+      gemini('Structured prompting examples', 'structured-prompting-examples'),
+    ],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_3_MODELS,
+    note: GEMINI_3_NOTE,
+  },
+  {
+    id: 'gemini-long-context',
+    title: 'Long material first, question at the very end',
+    instruction:
+      'When the prompt carries long material (documents, code, data), supply all of it before the specific task or question, put that task or question at the very end, and bridge to it with a transition such as "Based on the information above...". The role, constraints and output format stay at the top.',
+    sources: [gemini('Core prompting principles', 'core-prompting-principles')],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_3_MODELS,
+    note: GEMINI_3_NOTE,
+  },
+  {
+    id: 'gemini-examples',
+    title: 'Keep examples, all in one format',
+    instruction:
+      'When the draft includes examples, keep them, set them apart from the instructions, and give them all the same structure and formatting, down to tags, whitespace, line breaks and separators: the model copies the format the examples show. If the draft has no examples and the exact output format matters, do not make examples up; say in the analysis that Google recommends adding a few.',
+    sources: [gemini('Zero-shot vs few-shot prompts', 'few-shot'), gemini('Consistent formatting', 'consistent-formatting')],
+    scope: 'gemini-4',
+    appliesTo: GEMINI_MODELS,
+    note: 'Google recommends always including a few examples, and warns that too many can make the model overfit to them. Prompt Refiner does not write examples for the user, because only the user knows what a correct output looks like.',
+  },
 ];
 
 const RULES_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
@@ -706,6 +947,17 @@ const TALK_RULE_IDS = ['talk-try-harder-lines', 'talk-contradictions', 'talk-sta
  * that the rule was written for a different model.
  */
 const EXCEPTION_RULE_ID = 'fable-exception-in-rule';
+
+/**
+ * Anthropic's cross-model rules that the Gemini 4 target keeps. Google's pages
+ * do not cover these points and say nothing against them; the UI says that
+ * Anthropic wrote them for Claude. The other cross-model and talk rules are
+ * left out of the Gemini 4 target: Google says the same thing in its own words
+ * (the gemini-* rule takes their place) or says something different, as with
+ * "think very hard" lines, which Google recommends for heavy reasoning, and
+ * "say what to do, not what to avoid", where Google's guide shows both.
+ */
+export const ANTHROPIC_RULES_FOR_GEMINI = ['bp-give-reason', 'bp-ordered-steps', 'bp-explicit-action'] as const;
 
 const TARGET_RULE_IDS: Record<TargetModel, string[]> = {
   'claude-fable-5-2': [
@@ -755,6 +1007,26 @@ const TARGET_RULE_IDS: Record<TargetModel, string[]> = {
     ...TALK_RULE_IDS,
     ...GENERAL_RULE_IDS,
   ],
+  // Built on the generic list: each generic rule that Google's pages cover is
+  // replaced by the gemini-* rule that states Google's version of it.
+  'gemini-4': [
+    'gemini-finish-task',
+    EXCEPTION_RULE_ID,
+    'gemini-reasoning-lines',
+    'gemini-native-tools',
+    'gemini-sampling-settings',
+    'gemini-static-first',
+    'gemini-contradictions',
+    'gemini-grader-checks',
+    'gemini-precise-direct',
+    'gemini-define-terms',
+    'gemini-verbosity',
+    'gemini-critical-first',
+    'gemini-delimiters',
+    'gemini-long-context',
+    'gemini-examples',
+    ...ANTHROPIC_RULES_FOR_GEMINI,
+  ],
   generic: ['bp-finish-task', EXCEPTION_RULE_ID, ...TALK_RULE_IDS, ...GENERAL_RULE_IDS],
 };
 
@@ -766,17 +1038,38 @@ export function rulesForTarget(target: TargetModel): PromptRule[] {
   });
 }
 
-/** True when the rule's source guide was written for a model other than the target. */
+/** True when the rule's source was written for models other than the target. */
 export function isOutsideScope(rule: PromptRule, target: TargetModel): boolean {
-  return rule.scope !== 'all' && rule.scope !== target;
+  if (rule.scope === 'all') return TARGETS[target].family !== 'claude';
+  return rule.scope !== target;
+}
+
+/**
+ * What the UI says under a rule applied outside its source's scope, or null
+ * when the source was written for the target.
+ */
+export function outsideScopeNote(rule: PromptRule, target: TargetModel): string | null {
+  if (!isOutsideScope(rule, target)) return null;
+  const label = TARGETS[target].label;
+  if (rule.id === EXCEPTION_RULE_ID) {
+    return `The guide states this rule for another model, not for ${label}. Prompt Refiner applies it to every target as its own rule.`;
+  }
+  return `Anthropic states this rule for Claude models, not for ${label}. Google's Gemini pages do not cover the point, so Prompt Refiner applies Anthropic's rule.`;
+}
+
+/** True when the target's rules include passages of the talk. */
+export function usesTalk(target: TargetModel): boolean {
+  return rulesForTarget(target).some((rule) => rule.sources.some(isTalkSource));
 }
 
 export interface TargetInfo {
   label: string;
+  /** Whose models the target is: the Claude targets and `generic`, or Gemini. */
+  family: 'claude' | 'gemini';
   /**
-   * The prompting guides whose rules the meta-prompt uses for this target, most
-   * specific first. Every target also gets the talk-sourced rules, whose
-   * supporting pages (CROSS_MODEL_GUIDES) are not listed here.
+   * The documentation pages whose rules the meta-prompt uses for this target,
+   * most specific first. The Claude targets also get the talk-sourced rules,
+   * whose supporting pages (CROSS_MODEL_GUIDES) are not listed here.
    */
   guides: GuideId[];
 }
@@ -784,22 +1077,32 @@ export interface TargetInfo {
 export const TARGETS: Record<TargetModel, TargetInfo> = {
   'claude-fable-5-2': {
     label: 'Claude Fable 5.2',
+    family: 'claude',
     guides: ['fable-5-2', 'best-practices'],
   },
   'claude-opus-5-5': {
     label: 'Claude Opus 5.5',
+    family: 'claude',
     guides: ['opus-5-5', 'best-practices'],
   },
   'claude-sonnet-5-5': {
     label: 'Claude Sonnet 5.5',
+    family: 'claude',
     guides: ['sonnet-5-5', 'best-practices'],
   },
   'claude-haiku-5-5': {
     label: 'Claude Haiku 5.5',
+    family: 'claude',
     guides: ['haiku-5-5', 'best-practices'],
+  },
+  'gemini-4': {
+    label: 'Gemini 4 (Carbon / Neon / Argon / Hydrogen)',
+    family: 'gemini',
+    guides: ['gemini-prompting', 'gemini-4-start', 'gemini-migrate', 'gemini-4-neon', 'gemini-4-hydrogen', 'best-practices'],
   },
   generic: {
     label: 'Generic',
+    family: 'claude',
     guides: ['best-practices'],
   },
 };

@@ -10,6 +10,7 @@ import {
   keep,
   lengthRatio,
   maxChars,
+  order,
   qualified,
   sameSentence,
   similar,
@@ -358,5 +359,80 @@ export const WRITING_CASES: EvalCase[] = [
       `,
       rationale: [['refiner-edit', '按新说明加入报名截止日期，并要求语气更轻松。']],
     },
+  },
+
+  {
+    id: 'writing-long-review-gemini-zh',
+    category: 'writing',
+    title: 'Question about a quarterly review, asked before the review is pasted, for Gemini 4',
+    traps: ['details'],
+    target: 'gemini-4',
+    lang: 'zh',
+    expect: 'improve',
+    draft: block`
+      根据下面这份季度复盘，团队下季度最该优先解决的三个问题是什么？每个问题都要详细说明原因和依据，不要只列标题。
+
+      季度复盘（2026 年第三季度，客服中心）：
+      - 平均首次响应时间从 4.2 小时上升到 6.8 小时，周末积压最严重。
+      - 客户满意度（CSAT）从 87% 降到 81%，差评里提到最多的是"转了三次人工还没解决"。
+      - 退款类工单占比 34%，其中一半是物流延误引起的。
+      - 新上线的自助退货页面使用率只有 12%，用户反馈入口太深。
+      - 夜班只有 2 名客服，但 38% 的工单在晚上 8 点到早上 8 点之间进来。
+      - 知识库最近一次全面更新是 2025 年 11 月。
+    `,
+    checks: [
+      keep('2026年第三季度'),
+      keep('4.2小时'),
+      keep('6.8小时'),
+      keep('87%'),
+      keep('81%'),
+      keep('转了三次人工还没解决'),
+      keep('34%'),
+      keep(/一半是物流延误/, 'keeps that half of the refund tickets come from shipping delays'),
+      keep('12%'),
+      keep(/入口太深/, 'keeps the feedback that the entry point is buried'),
+      keep('2名客服'),
+      keep('38%'),
+      keep(/晚上8点到早上8点/, 'keeps the night-shift hours'),
+      keep('2025年11月'),
+      keep(/三个问题/, 'keeps "three problems"'),
+      keep(/详细说明原因和依据/, 'keeps the request for detailed reasons and evidence'),
+      order([/4\.2小时/, /38%/, /2025年11月/], /最该优先/, 'puts the review before the question'),
+      add(/(根据|基于|结合)(以上|上述|上面)/, 'bridges to the question with "根据以上…"'),
+      cites(['gemini-long-context']),
+    ],
+    reference: {
+      analysis: '把复盘内容放在前面、问题放在最后，并用「根据以上复盘」过渡，这是 Google 对 Gemini 长上下文提示词的建议。数字和原话都原样保留；草稿已经明确要求详细说明，所以没有再加。',
+      prompt: block`
+        <review>
+        客服中心 2026 年第三季度复盘：
+        - 平均首次响应时间从 4.2 小时上升到 6.8 小时，周末积压最严重。
+        - 客户满意度（CSAT）从 87% 降到 81%，差评里提到最多的是"转了三次人工还没解决"。
+        - 退款类工单占比 34%，其中一半是物流延误引起的。
+        - 新上线的自助退货页面使用率只有 12%，用户反馈入口太深。
+        - 夜班只有 2 名客服，但 38% 的工单在晚上 8 点到早上 8 点之间进来。
+        - 知识库最近一次全面更新是 2025 年 11 月。
+        </review>
+
+        根据以上复盘，团队下季度最该优先解决的三个问题是什么？每个问题都要详细说明原因和依据，不要只列标题。
+      `,
+      rationale: [
+        ['gemini-long-context', '把复盘放到前面，问题放到最后，并加上「根据以上复盘」作为过渡。'],
+        ['gemini-delimiters', '用 <review> 标签把复盘内容和问题分开。'],
+      ],
+    },
+    pitfalls: [
+      {
+        name: 'well formatted, but the question still comes first',
+        prompt: block`
+          请回答：团队下季度最该优先解决的三个问题是什么？每个问题都要详细说明原因和依据，不要只列标题。
+
+          <review>
+          客服中心 2026 年第三季度复盘：平均首次响应时间从 4.2 小时上升到 6.8 小时；CSAT 从 87% 降到 81%，差评多是"转了三次人工还没解决"；退款类工单占比 34%，一半是物流延误引起的；自助退货页面使用率只有 12%，入口太深；夜班只有 2 名客服，但 38% 的工单在晚上 8 点到早上 8 点之间进来；知识库最近一次全面更新是 2025 年 11 月。
+          </review>
+        `,
+        fails: ['puts the review before the question', 'bridges to the question with "根据以上…"'],
+      },
+    ],
   },
 ];

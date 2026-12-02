@@ -7,8 +7,8 @@ import {
   type RuleSource,
   TARGETS,
   findRule,
-  isOutsideScope,
   isTalkSource,
+  outsideScopeNote,
   sourceLabel,
   sourceUrl,
 } from '../../shared/rules';
@@ -58,6 +58,7 @@ function Source({ source }: { source: RuleSource }) {
 
 function Entry({ entry, target, cursor }: { entry: RationaleEntry; target: TargetModel | null; cursor: ReactNode }) {
   const rule = findRule(entry.rule);
+  const scopeNote = rule && target ? outsideScopeNote(rule, target) : null;
   const change = (
     <Field label="Change">
       {entry.change}
@@ -81,7 +82,7 @@ function Entry({ entry, target, cursor }: { entry: RationaleEntry; target: Targe
         </Field>
         <Field label="Source">
           {isRefinerEdit
-            ? 'None. This change does not rest on a rule from Anthropic’s guides or the talk.'
+            ? 'None. This change does not rest on a rule from a published guide or the talk.'
             : 'None, so this change cannot be checked against a source.'}
         </Field>
         <Field label="Applies to">{isRefinerEdit ? 'Any target model' : 'Unknown'}</Field>
@@ -111,12 +112,7 @@ function Entry({ entry, target, cursor }: { entry: RationaleEntry; target: Targe
       </Field>
       <Field label="Applies to">
         {rule.appliesTo}
-        {target && isOutsideScope(rule, target) && (
-          <p className="mt-1 text-xs text-amber-300/90">
-            The guide states this rule for another model, not for {TARGETS[target].label}. Prompt Refiner applies it
-            to every target as its own rule.
-          </p>
-        )}
+        {scopeNote && <p className="mt-1 text-xs text-amber-300/90">{scopeNote}</p>}
       </Field>
     </dl>
   );

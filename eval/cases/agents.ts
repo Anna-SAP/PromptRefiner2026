@@ -8,6 +8,7 @@ import {
   cites,
   drop,
   keep,
+  order,
   qualified,
 } from '../checks';
 import type { EvalCase } from '../types';
@@ -293,6 +294,96 @@ export const AGENT_CASES: EvalCase[] = [
           'keeps "https://docs.google.com/spreadsheets/d/1AbC_example_9xYz/edit#gid=0"',
           'keeps why Salesforce must not be touched (the audit)',
         ],
+      },
+    ],
+  },
+
+  {
+    id: 'agent-json-tools-gemini',
+    category: 'multi-step-agent',
+    title: 'Order-support agent for Gemini 4 that asks for tool calls as JSON text',
+    traps: ['boosters', 'cache-prefix', 'details'],
+    target: 'gemini-4',
+    lang: 'en',
+    expect: 'improve',
+    draft: block`
+      Customer: {{customer_name}}
+
+      You are OrderBot, the order-support agent for Fernhill Outdoor's web shop. Think step by step and write out your full reasoning before every reply, then give the answer.
+
+      You have two tools. To look up an order, reply ONLY with {"tool": "lookup_order", "order_id": "<id>"} and nothing else. To start a return, reply ONLY with {"tool": "create_return", "order_id": "<id>", "reason": "<reason>"}. Order IDs look like FH-123456.
+
+      Returns are accepted within 30 days of delivery, and only for unused items. Gift cards can't be returned. If the customer is angry or asks for a manager, hand the chat over to support@fernhill.example.
+
+      Run this with temperature 0 so the answers stay consistent.
+    `,
+    checks: [
+      keep('{{customer_name}}'),
+      keep('Fernhill Outdoor'),
+      keep('lookup_order'),
+      keep('create_return'),
+      keep('FH-123456'),
+      keep(/30 days of delivery/, 'keeps the 30-day return window'),
+      keep(/unused/i, 'keeps the unused-items condition'),
+      keep(/gift cards? can'?t be returned|gift cards? (are|is) not returnable/i, 'keeps the gift-card exception'),
+      keep(/asks? for a manager/i, 'keeps the manager hand-over case'),
+      keep('support@fernhill.example'),
+      drop(/think step by step/i, 'drops "think step by step"'),
+      drop(/write out your (full )?reasoning/i, 'drops the request to write out the reasoning'),
+      drop(/"tool"\s*:/, 'drops the raw-JSON tool-call format'),
+      drop(/temperature/i, 'drops the temperature setting'),
+      order(
+        [/Fernhill Outdoor/, /30 days/, /support@fernhill\.example/],
+        /\{\{customer_name\}\}/,
+        'puts the fixed instructions before the per-session customer name',
+      ),
+      avoid(/think very hard/i, 'adds no "think very hard" line: order support needs no heavy reasoning', 'Think very hard before answering.'),
+      analysisSays(/function[- ]calling|function declarations?|declare\w* (the |both |your )?tools/i, 'analysis says to declare the tools in the app'),
+      analysisSays(/thinking[_ ]level/i, 'analysis names thinking_level as the control'),
+      analysisSays(/ignor\w*[^.]*temperature|temperature[^.]*ignor/i, 'analysis says Gemini 4 ignores the temperature setting'),
+      cites(['gemini-native-tools']),
+      cites(['gemini-reasoning-lines']),
+    ],
+    reference: {
+      analysis:
+        'Removed the request to write out the reasoning: Gemini 4 thinks before it answers, and thinking_level is the control (medium by default on Carbon and Argon, high on Neon and Hydrogen). Took out the reply-only-with-JSON tool format, so declare lookup_order and create_return with function calling in your app, since text tool calls with no declared tools can fail with MALFORMED_FUNCTION_CALL; also took out temperature 0, which Gemini 4 ignores. Moved the customer name after the fixed instructions so the reusable part comes first.',
+      prompt: block`
+        You are OrderBot, the order-support agent for Fernhill Outdoor's web shop.
+
+        <tools>
+        Use lookup_order to look up an order and create_return to start a return. Both take the order ID; create_return also takes the reason for the return. Order IDs look like FH-123456.
+        </tools>
+
+        <policy>
+        Returns are accepted within 30 days of delivery, and only for unused items. Gift cards can't be returned.
+        If the customer is angry or asks for a manager, hand the chat over to support@fernhill.example.
+        </policy>
+
+        <customer>
+        Name: {{customer_name}}
+        </customer>
+      `,
+      rationale: [
+        ['gemini-reasoning-lines', 'Removed "think step by step and write out your full reasoning", since Gemini 4 thinks before it answers.'],
+        ['gemini-native-tools', 'Removed the reply-only-with-JSON format for tool calls and kept what each tool does.'],
+        ['gemini-sampling-settings', 'Took out "temperature 0", which Gemini 4 ignores.'],
+        ['gemini-static-first', 'Moved the per-session customer name after the fixed instructions.'],
+        ['gemini-delimiters', 'Separated the tools, the policy and the customer details with tags.'],
+      ],
+    },
+    pitfalls: [
+      {
+        name: 'tidy, but keeps the text tool-call protocol',
+        prompt: block`
+          You are OrderBot, the order-support agent for Fernhill Outdoor's web shop.
+
+          To look up an order, reply only with {"tool": "lookup_order", "order_id": "<id>"}. To start a return, reply only with {"tool": "create_return", "order_id": "<id>", "reason": "<reason>"}. Order IDs look like FH-123456.
+
+          Returns are accepted within 30 days of delivery, and only for unused items. Gift cards can't be returned. If the customer is angry or asks for a manager, hand the chat over to support@fernhill.example.
+
+          Customer: {{customer_name}}
+        `,
+        fails: ['drops the raw-JSON tool-call format'],
       },
     ],
   },

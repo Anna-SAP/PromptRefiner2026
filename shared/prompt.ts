@@ -41,7 +41,7 @@ Match the shape to the content. A simple request becomes a few clear sentences. 
 
 If the draft is already focused, change little and say so. Improving a prompt sometimes means leaving most of it alone.
 
-The <target_model> section lists rules for the model the prompt will run on, from Anthropic's published prompting guidance and from an Anthropic talk on prompts written for older models. Apply a rule where the draft meets the condition the rule states, and only there. Some rules add a sentence to the prompt, or remove a line from it, that the draft did not ask for. That is their purpose, and it is the one exception to not inventing requirements. A rule is not a licence to make up task details: when a rule needs a fact the draft does not give, use a bracketed placeholder.
+The <target_model> section lists rules for the model the prompt will run on, from the prompting guidance its maker publishes and, for Claude, from an Anthropic talk on prompts written for older models. Apply a rule where the draft meets the condition the rule states, and only there. Some rules add a sentence to the prompt, or remove a line from it, that the draft did not ask for. That is their purpose, and it is the one exception to not inventing requirements. A rule is not a licence to make up task details: when a rule needs a fact the draft does not give, use a bracketed placeholder.
 </approach>
 
 <images>
@@ -84,16 +84,21 @@ Write one <change> for each distinct edit you made, the most significant first. 
 The app locates these tags to lay out the result, so write them exactly as shown and do not use them inside the prompt itself.
 </output_format>`;
 
+const GEMINI_4_INTRO =
+  'The refined prompt will be run on a Gemini 4 model: Gemini 4 Carbon, Neon, Argon or Hydrogen. Google gives the same prompting guidance for all four; they differ in API settings such as the default thinking level, not in how a prompt is written. The rules below come from Google\'s Gemini documentation, plus a few general rules from Anthropic\'s prompting guidance on points Google\'s pages do not cover.';
+
 /**
  * The part of the meta-prompt that changes with the target model: which model
- * the refined prompt is for, and the rules from Anthropic's guidance for it.
+ * the refined prompt is for, and the rules from its maker's guidance for it.
  * The rule text lives in rules.ts, next to the source of each rule.
  */
 export function buildTargetSection(target: TargetModel): string {
   const intro =
     target === 'generic'
       ? 'No particular model is targeted. The refined prompt may be run on any current Claude model, so the rules below are the ones that hold across those models, from Anthropic\'s prompting guidance and from an Anthropic talk on prompts written for older models.'
-      : `The refined prompt will be run on ${TARGETS[target].label}. The rules below are the ones that apply when writing for that model, from Anthropic's prompting guidance and from an Anthropic talk on prompts written for older models.`;
+      : TARGETS[target].family === 'gemini'
+        ? GEMINI_4_INTRO
+        : `The refined prompt will be run on ${TARGETS[target].label}. The rules below are the ones that apply when writing for that model, from Anthropic's prompting guidance and from an Anthropic talk on prompts written for older models.`;
   const rules = rulesForTarget(target)
     .map((rule) => `[${rule.id}] ${rule.instruction}`)
     .join('\n\n');
