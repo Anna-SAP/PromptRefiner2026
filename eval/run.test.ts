@@ -115,7 +115,7 @@ describe('offline run', () => {
     assert.equal(result.reports.length, CASES.length);
     assert.ok(result.reports.every((report) => report.status === 'not-run'));
     assert.match(result.text, /no recording at/);
-    assert.match(result.text, /Contract: 27\/27 hold/);
+    assert.match(result.text, new RegExp(`Contract: ${CASES.length}/${CASES.length} hold`));
   });
 
   it('rejects an unknown --only name', async () => {

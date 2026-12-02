@@ -35,7 +35,7 @@ describe('golden set', () => {
 
   it('targets every model, including generic', () => {
     const targets = new Set(CASES.map((evalCase) => evalCase.target));
-    for (const target of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'generic']) {
+    for (const target of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'gemini-4', 'generic']) {
       assert.ok(targets.has(target as never), target);
     }
   });

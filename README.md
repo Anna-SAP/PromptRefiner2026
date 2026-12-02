@@ -54,13 +54,13 @@ npm run dev
 | `npm test` | 单元测试（输出解析器、rationale 解析、会话引用、规则目录、请求校验、历史记录的存储与迁移），以及评测的自检（见下文「评测」） |
 | `npm run eval` | 离线评测：不需要 Key、不调用 API，逐条输出黄金用例的结果和原因 |
 | `npm run eval:live` | 在线评测：用真实模型精炼每条黄金用例并逐条判定（需要 `ANTHROPIC_API_KEY`，每条用例一次付费请求） |
-| `npm run check:links` | 联网检查规则目录里每条文档链接：页面可访问，且存在对应章节锚点和标题 |
+| `npm run check:links` | 联网检查规则目录里每条文档链接（Anthropic 和 Google 的文档）：页面可访问，且存在对应章节锚点和标题 |
 | `npm run check:quotes -- <转录文件>` | 逐字核对视频来源的引文：每段引文都必须出现在转录中所注时间段内（转录文件不在仓库里，需自备） |
 
 ## 功能
 
 - **提示词精炼**：流式输出，分为「Analysis（改了什么）」和「Refined Prompt（可直接复制）」两部分，下方另有只供核对的「Why these changes」。
-- **目标模型**：选择精炼后的提示词要交给哪个模型——Claude Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Generic（通用）。选定后，元提示词换用该模型官方 prompting 指南里的规则（见下文「按目标模型区分的规则」），不只是换个标签。它与页头的「Powered by …」（执行精炼的模型）是两回事。
+- **目标模型**：选择精炼后的提示词要交给哪个模型——Claude Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Gemini 4（Carbon / Neon / Argon / Hydrogen）/ Generic（通用）。选定后，元提示词换用该模型官方资料里的规则（见下文「按目标模型区分的规则」），不只是换个标签。它与页头的「Powered by …」（执行精炼的模型，始终是 Claude）是两回事。
 - **改动依据（rationale）**：每处改动列出四项——改了什么、依据哪条规则、来源（官方文档的章节链接，或视频的时间段链接加转录原话）、适用哪个模型。这一块只在界面上显示，「Copy Prompt」和「Copy Full Text」都不包含它。
 - **用量与缓存命中**：每次精炼完成后，结果下方显示本次输入、输出的 token 数，以及输入中有多少是从提示词缓存读取的。元提示词对同一目标模型的每次请求都相同，所以连续精炼时应当大部分命中缓存；缓存读取按普通输入价格的一小部分计费。历史记录不保存这一行。
 - **多模态图片**：点击选择、粘贴或拖拽图片作为参考。过大的图片会在浏览器内自动缩小到 2000px 以内。
@@ -91,7 +91,7 @@ npm run dev
 
 **按目标模型区分的规则**
 
-元提示词由两部分组成：所有请求共用的基础部分，以及随目标模型变化的 `<target_model>` 部分。后者的规则来自两类出处，逐条登记在 [shared/rules.ts](shared/rules.ts)：Anthropic 官方文档（每条带文档、章节和锚点），以及 Anthropic 工程师 Lance Martin 的演讲（每条带转录时间段和逐字原话，见下文「来自演讲的规则」）。各目标模型的官方规则来源：
+元提示词由两部分组成：所有请求共用的基础部分，以及随目标模型变化的 `<target_model>` 部分。后者的规则来自三类出处，逐条登记在 [shared/rules.ts](shared/rules.ts)：Anthropic 官方文档（每条带文档、章节和锚点）、Anthropic 工程师 Lance Martin 的演讲（每条带转录时间段和逐字原话，见下文「来自演讲的规则」），以及 Gemini 4 目标用到的 Google 官方文档（同样带文档、章节和锚点，见下文「Gemini 4 的规则」）。各目标模型的官方规则来源：
 
 | 目标模型 | 规则来源 |
 | --- | --- |
@@ -99,17 +99,18 @@ npm run dev
 | Claude Opus 5.5 | [Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5) + 通用最佳实践 |
 | Claude Sonnet 5.5 | [Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5) + 通用最佳实践 |
 | Claude Haiku 5.5 | [Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5) + 通用最佳实践 |
-| Generic（通用） | 仅 [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices) |
+| Gemini 4（Carbon / Neon / Argon / Hydrogen） | Google 的 [Prompt design strategies](https://aistudio.google.com/docs/prompting-strategies)、[Get started with Gemini 4](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/get-started-with-gemini-4)、[Migrate to the latest Gemini models](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/migrate)、[What's new in Gemini 4 Neon](https://aistudio.google.com/docs/whats-new-gemini-4-neon) / [Hydrogen](https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen) + 少量 Anthropic 通用规则 |
+| Generic（通用） | 规则依据是 Anthropic 的资料：[Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices) + 演讲 |
 
-- 每个目标都包含两条规则：**做完整个任务再汇报**（普通障碍自行处理，只在不可逆操作或需要用户决定时停下），以及**审批类规则把例外写进同一句**（不只写 NEVER）。前者在每份指南里各有对应章节；后者只有 Fable 5.2 指南写明，对其他目标是作为本工具自己的规则套用的，界面上会注明这一点。
+- 每个目标都包含两条规则：**做完整个任务再汇报**（普通障碍自行处理，只在不可逆操作或需要用户决定时停下），以及**审批类规则把例外写进同一句**（不只写 NEVER）。前者在每份指南里各有对应章节（Gemini 4 用的是 Google 的 Agentic workflows 一节）；后者只有 Fable 5.2 指南写明，对其他目标是作为本工具自己的规则套用的，界面上会注明这一点。
 - 模型在 `<rationale>` 里只引用规则 id，来源和链接由应用从 `rules.ts` 查出后显示。模型不写链接，所以界面上出现的链接只可能是 `rules.ts` 里登记过的；引用了未登记 id 的条目会显示「无来源」。
-- 没有官方规则可依的改动（例如删掉寒暄）标为 `refiner-edit`，界面上明确写「不来自 Anthropic 指南」。
+- 没有官方规则可依的改动（例如删掉寒暄）标为 `refiner-edit`，界面上明确写「不来自任何已发布的指南或演讲」。
 - `<rationale>` 由 [shared/parseRationale.ts](shared/parseRationale.ts) 先从回答末尾切下，剩余部分原样交给原有的 `parseRefineOutput`，所以 `<analysis>` / `<refined_prompt>` 的解析行为不变。历史记录仍只保存模型的原始回答，字段没有变化。
 - 指南会修订。改动 `rules.ts` 后，或隔一段时间，运行 `npm run check:links` 复查链接。
 
 **来自演讲的规则**
 
-来源是 [Your Old Prompts Are Making Claude Worse](https://www.youtube.com/watch?v=ys6YQ2yfBpM)（Lance Martin, Anthropic，AI Engineer 2026 年 10 月）。核心观点：提示词会像代码一样积累「债务」，为旧模型写的加码句和互相矛盾的规则在前沿模型上会增加成本、甚至降低质量；提示词缓存是严格的前缀匹配；评分提示词要用能稳定复现的判据。这四条规则不针对某个模型，所有目标模型都会用到，排在该模型自己的规则之后：
+来源是 [Your Old Prompts Are Making Claude Worse](https://www.youtube.com/watch?v=ys6YQ2yfBpM)（Lance Martin, Anthropic，AI Engineer 2026 年 10 月）。核心观点：提示词会像代码一样积累「债务」，为旧模型写的加码句和互相矛盾的规则在前沿模型上会增加成本、甚至降低质量；提示词缓存是严格的前缀匹配；评分提示词要用能稳定复现的判据。这四条规则不针对某个 Claude 模型，所有 Claude 目标和 Generic 都会用到，排在该模型自己的规则之后；Gemini 4 目标改用 Google 文档里的对应规则（见下文）：
 
 | 规则 id | 做什么 | 视频出处（转录时间） | 对应的官方文档 |
 | --- | --- | --- | --- |
@@ -122,6 +123,30 @@ npm run dev
 - 边界也写进了规则备注，界面上可见：演讲认为 5.5 代模型已不需要这些加码句，而这些句子大约从 Claude Opus 4.5 起开始失去作用，演讲者自己说这条线并不精确（50:00–50:10）；对 Haiku 是否还需要少量加码，演讲者也不确定（50:30–50:40）。72% 的降本数字来自修正内部基准测试框架的缓存用法，不是改写提示词的效果。官方评测文档也接受细则清楚的 1–5 分量表，所以 `talk-grader-checks` 只替换没定义档位的量表。
 - 规则之间不能互相打架（这本身就是演讲的观点之一）：`talk-try-harder-lines` 不会删掉 Sonnet 5.5 指南要求的「Think the problem through before you answer.」和编码规则要求的真实检查；Haiku 5.5 的日期规则改为「在会话开始时填一次，放在不变的指令之后」，与 `talk-stable-prefix` 一致。单元测试锁住了这几处。
 - 同一处改动有多条规则可依据时，元提示词要求引用最贴近目标模型的那条（例如面向 Opus 5.5 的聊天提示词里删除「think carefully」时引用 `opus-no-think-lines`）。
+
+**Gemini 4 的规则**
+
+四个 Gemini 4 模型共用一个目标：Google 为它们给出同一套 API 设计和同样的提示词建议，没有为其中任何一个单独发布提示词写作指南；它们的差别在默认 `thinking_level`、是否支持 `xhigh`、单次输出上限和价格，都是请求参数，写不进提示词。Google 也没有专门的 Gemini 4 提示词指南：[Prompt design strategies](https://aistudio.google.com/docs/prompting-strategies) 里的「Gemini 3」一节写明针对 Gemini 3，其中只有「Enhancing reasoning and planning」点名了 Gemini 4。凡是规则只能依据 Gemini 3 那一节的，规则备注里都写明了这一点。
+
+这个目标以 Generic 为底：Generic 的每条规则，Google 有说法的换成依据 Google 文档的 `gemini-*` 规则，Google 没提到的保留 Anthropic 的规则并在界面上注明「Anthropic 为 Claude 写的规则」：
+
+| Generic 规则 | Gemini 4 目标里 | Google 出处 |
+| --- | --- | --- |
+| `bp-finish-task` | `gemini-finish-task`：出错自行恢复（瞬时错误重试、其他错误换方法），读取类操作直接做，写入类高风险操作先问 | Prompt design strategies › Agentic workflows |
+| `talk-try-harder-lines` | `gemini-reasoning-lines`：删掉"把推理过程写进回答"和 "think step by step" 一类思维链脚手架；推理很重的任务改成一句 "Think very hard before answering."（Google 认为这句有用，Claude 版规则会删掉它）；Analysis 里说明 `thinking_level` 才是控制项（Carbon / Argon 默认 medium，Neon / Hydrogen 默认 high） | Enhancing reasoning and planning；Migrate › From Gemini 2.5；Get started with Gemini 4 › Thinking levels |
+| `talk-stable-prefix` | `gemini-static-first`：不变的内容在前，每次请求都变的值移到最后或移出；Gemini 4 对 4,096 token 以上的共享前缀自动缓存，命中部分按 5% 计费 | Get started with Gemini 4 › Implicit context caching；What's new in Gemini 4 Neon |
+| `talk-contradictions` | `gemini-contradictions`：另外删掉与任务无关的指令和示例 | Migrate › Improving model performance |
+| `talk-grader-checks` | `gemini-grader-checks`：评分标准要让几个人各自评判时结果一致 | Migrate › Improving model performance |
+| `bp-clear-direct`、`bp-calm-wording` | `gemini-precise-direct`、`gemini-verbosity`（Gemini 默认回答简短，要详细就明说）、`gemini-define-terms`（解释可能有歧义的术语） | Core prompting principles |
+| `bp-role`、`bp-xml-structure`、`bp-long-context` | `gemini-critical-first`（角色、约束、输出格式放在最前）、`gemini-delimiters`（XML 标签或 Markdown 标题二选一并保持一致）、`gemini-long-context`（材料在前、问题在最后，用"根据以上……"过渡） | Core prompting principles；Structured prompting examples |
+| `bp-examples` | `gemini-examples`：保留示例并统一格式；草稿没有示例时不编造，只在 Analysis 里建议补几个 | Zero-shot vs few-shot prompts；Consistent formatting |
+| `bp-positive-format` | 不用：Google 的 Constraints 一节写明可以同时告诉模型做什么、不做什么 | — |
+| `bp-give-reason`、`bp-ordered-steps`、`bp-explicit-action`、`fable-exception-in-rule` | 保留，界面注明是 Anthropic 的规则 | — |
+| — | 新增 `gemini-native-tools`：系统指令要求模型"只回复 `{"tool": …}` 这样的 JSON"来调用工具时，删掉这套文本协议、保留各工具的用途，并在 Analysis 里说明要在应用里用 function calling 声明工具（否则可能报 `MALFORMED_FUNCTION_CALL`） | What's new in Gemini 4 Neon / Hydrogen › 迁移清单 |
+| — | 新增 `gemini-sampling-settings`：删掉 temperature / top_p / top_k 的设定，并说明 Gemini 4 会忽略它们 | Get started with Gemini 4 › Sampling parameters |
+
+- Google AI Studio 的文档页对不带浏览器 Accept 头的请求返回 Markdown 源文，锚点写在标题后的 `{% id="…" %}` 里；`npm run check:links` 两种格式都认。浏览器打开时，这些 id 就是页面上标题的锚点。
+- 执行精炼的模型仍是 Claude；选 Gemini 4 只改变元提示词里的规则部分，不会调用 Google 的 API。
 
 **架构**
 
@@ -153,17 +178,17 @@ npm run dev
 
 ### 黄金用例
 
-共 27 条，见 `eval/cases/`：
+共 29 条，见 `eval/cases/`：
 
 | 类别 | 条数 | 覆盖 |
 | --- | --- | --- |
 | coding-agent | 5 | 细节散落的 bug 报告、加码句 + 大写强调、禁令与例外分开写、"不要 AI 味"的前端需求、本来就很好的 code review |
-| multi-step-agent | 5 | 无人值守的夜间任务、矛盾指令（草稿没说谁优先 / 草稿说了谁优先）、带 scratchpad 和"三遍核对"的搜索 agent、跨应用的细节密集任务 |
+| multi-step-agent | 6 | 无人值守的夜间任务、矛盾指令（草稿没说谁优先 / 草稿说了谁优先）、带 scratchpad 和"三遍核对"的搜索 agent、跨应用的细节密集任务、要求以 JSON 文本调用工具的 Gemini 4 客服 agent |
 | grading | 5 | 未定义档位的 1–10 分、已定义档位的 1–5 分（必须保留）、两两比较却各打 10 分、JSON 判定（一条规则删 "step by step"、另一条加 "Think the problem through"）、加码句 + 0–100 分的翻译评审 |
 | chatbot | 6 | 时间戳和请求 id 放在 system prompt 开头、需要"顶住用户施压"的客服、"think carefully" 的聊天提示词、语气要求互相矛盾、【重要】和连串感叹号、本来就很好的 system prompt |
-| writing | 6 | 细节散落的推文、要求"忽略上面直接写"的草稿（必须精炼而不是执行）、带术语表和占位符的翻译、"直译"与"意译"并存但草稿说明了各自适用范围、本来就很好的邮件、基于之前会话的修改说明 |
+| writing | 7 | 细节散落的推文、要求"忽略上面直接写"的草稿（必须精炼而不是执行）、带术语表和占位符的翻译、"直译"与"意译"并存但草稿说明了各自适用范围、本来就很好的邮件、基于之前会话的修改说明、问题写在长材料前面的 Gemini 4 提问 |
 
-三类陷阱都有多条：容易丢细节的草稿（≥ 5 条）、自相矛盾的草稿（4 条，两种形态都有）、带旧式加码句的草稿（≥ 5 条）。目标模型覆盖 Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Generic，中英文草稿都有。
+三类陷阱都有多条：容易丢细节的草稿（≥ 5 条）、自相矛盾的草稿（4 条，两种形态都有）、带旧式加码句的草稿（≥ 5 条）。目标模型覆盖 Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Gemini 4 / Generic，中英文草稿都有。
 
 ### 三层检查
 
@@ -259,7 +284,7 @@ npm run eval:live
 ```
 shared/           服务端与浏览器共用
   prompt.ts       元提示词（基础部分 + 按目标模型生成的规则部分）与用户消息的构建
-  rules.ts        规则目录：每条规则的文本、来源（文档章节锚点，或演讲时间段与原话）、适用模型；各目标模型用哪些规则
+  rules.ts        规则目录：每条规则的文本、来源（Anthropic 或 Google 文档的章节锚点，或演讲时间段与原话）、适用模型；各目标模型用哪些规则
   refine.ts       调用 Claude Messages API 的唯一入口（流式）
   protocol.ts     请求、事件类型与限制
   validate.ts     请求校验

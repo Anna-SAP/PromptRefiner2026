@@ -4,8 +4,9 @@ import { buildSystemBlocks, buildSystemPrompt, buildTargetSection } from './prom
 import { TARGET_MODELS } from './protocol';
 import {
   ALL_RULES,
+  ANTHROPIC_RULES_FOR_GEMINI,
   CROSS_MODEL_GUIDES,
-  DOCS_ROOT,
+  DOCS_ROOTS,
   GUIDES,
   type GuideSource,
   REFINER_EDIT_RULE,
@@ -15,16 +16,19 @@ import {
   findRule,
   isOutsideScope,
   isTalkSource,
+  outsideScopeNote,
   rulesForTarget,
   sourceLabel,
   sourceUrl,
   timestampSeconds,
+  usesTalk,
 } from './rules';
 
 const ids = (target: (typeof TARGET_MODELS)[number]) => rulesForTarget(target).map((rule) => rule.id);
 const guideSources = (sources: readonly (typeof ALL_RULES)[number]['sources'][number][]) =>
   sources.filter((source): source is GuideSource => !isTalkSource(source));
 const TALK_RULES = ALL_RULES.filter((rule) => rule.id.startsWith('talk-'));
+const CLAUDE_TARGETS = TARGET_MODELS.filter((target) => TARGETS[target].family === 'claude');
 
 describe('rule catalogue', () => {
   it('has unique ids, none of them the reserved one', () => {
@@ -33,7 +37,7 @@ describe('rule catalogue', () => {
     assert.ok(!all.includes(REFINER_EDIT_RULE));
   });
 
-  it('gives every rule a source in Anthropic’s documentation or the talk', () => {
+  it('gives every rule a source in its publisher’s documentation or the talk', () => {
     for (const rule of ALL_RULES) {
       assert.ok(rule.sources.length > 0, `${rule.id} has no source`);
       for (const source of rule.sources) {
@@ -44,7 +48,8 @@ describe('rule catalogue', () => {
           assert.ok(timestampSeconds(source.start) <= timestampSeconds(source.end), `${rule.id}: start after end`);
           assert.ok(timestampSeconds(source.end) <= TALK.durationSeconds, `${rule.id}: past the end of the talk`);
         } else {
-          assert.ok(url.startsWith(`${DOCS_ROOT}/`), `${rule.id}: ${url}`);
+          const roots = DOCS_ROOTS[GUIDES[source.guide].publisher];
+          assert.ok(roots.some((root) => url.startsWith(`${root}/`)), `${rule.id}: ${url}`);
           assert.match(url, /#[a-z0-9-]+$/, `${rule.id}: ${url}`);
           assert.ok(source.section.length > 0);
         }
@@ -78,7 +83,11 @@ describe('rule catalogue', () => {
     for (const rule of ALL_RULES) {
       for (const source of guideSources(rule.sources)) {
         if (rule.scope === 'all') assert.ok(CROSS_MODEL_GUIDES.includes(source.guide), `${rule.id}: ${source.guide}`);
+        else if (rule.scope === 'gemini-4') assert.equal(GUIDES[source.guide].publisher, 'Google', rule.id);
         else assert.equal(source.guide, guideOf[rule.scope], rule.id);
+      }
+      if (rule.scope !== 'gemini-4') {
+        for (const source of guideSources(rule.sources)) assert.equal(GUIDES[source.guide].publisher, 'Anthropic', rule.id);
       }
       if (rule.scope !== 'all') assert.ok(!rule.sources.some(isTalkSource), `${rule.id}: talk rules hold for all models`);
     }
@@ -100,9 +109,40 @@ describe('rules per target', () => {
     for (const target of TARGET_MODELS) {
       for (const rule of rulesForTarget(target)) {
         if (rule.id === 'fable-exception-in-rule') continue; // applied to every target on purpose
+        if (target === 'gemini-4' && (ANTHROPIC_RULES_FOR_GEMINI as readonly string[]).includes(rule.id)) continue;
         assert.ok(!isOutsideScope(rule, target), `${rule.id} is listed for ${target}`);
       }
     }
+  });
+
+  it('builds the Gemini 4 target from Google’s pages, borrowing only the listed Anthropic rules', () => {
+    const list = ids('gemini-4');
+    const anthropic = rulesForTarget('gemini-4').filter((rule) =>
+      guideSources(rule.sources).some((source) => GUIDES[source.guide].publisher === 'Anthropic'),
+    );
+    assert.deepEqual(anthropic.map((rule) => rule.id).sort(), ['fable-exception-in-rule', ...ANTHROPIC_RULES_FOR_GEMINI].sort());
+    for (const rule of anthropic) assert.ok(isOutsideScope(rule, 'gemini-4'), rule.id);
+    // Neither the talk nor a Claude model's own guide speaks for Gemini.
+    assert.ok(!usesTalk('gemini-4'));
+    for (const rule of rulesForTarget('gemini-4')) {
+      assert.ok(rule.scope === 'gemini-4' || rule.scope === 'all' || rule.id === 'fable-exception-in-rule', rule.id);
+    }
+    // Every generic rule Google covers is replaced, not kept beside its Gemini version.
+    for (const id of ['bp-finish-task', 'bp-clear-direct', 'bp-xml-structure', 'bp-long-context', 'bp-examples', 'bp-role', 'bp-calm-wording', 'bp-positive-format', ...TALK_RULES.map((rule) => rule.id)]) {
+      assert.ok(!list.includes(id), `${id} is listed for gemini-4`);
+    }
+    assert.equal(TARGETS['gemini-4'].family, 'gemini');
+  });
+
+  it('says why a rule written for another model or maker applies', () => {
+    const exception = findRule('fable-exception-in-rule');
+    const reason = findRule('bp-give-reason');
+    const gemini = findRule('gemini-static-first');
+    assert.ok(exception && reason && gemini);
+    assert.match(outsideScopeNote(exception, 'gemini-4') ?? '', /every target as its own rule/);
+    assert.match(outsideScopeNote(reason, 'gemini-4') ?? '', /Claude models, not for Gemini 4/);
+    assert.equal(outsideScopeNote(reason, 'generic'), null);
+    assert.equal(outsideScopeNote(gemini, 'gemini-4'), null);
   });
 
   it('limits the generic target to cross-model sources, plus the exception rule', () => {
@@ -115,8 +155,9 @@ describe('rules per target', () => {
     assert.deepEqual(TARGETS.generic.guides, ['best-practices']);
   });
 
-  it('gives every target the talk-sourced rules', () => {
-    for (const target of TARGET_MODELS) {
+  it('gives every Claude target and Generic the talk-sourced rules', () => {
+    for (const target of CLAUDE_TARGETS) {
+      assert.ok(usesTalk(target), target);
       for (const rule of TALK_RULES) assert.ok(ids(target).includes(rule.id), `${target}: ${rule.id}`);
     }
   });
@@ -131,6 +172,22 @@ describe('rules per target', () => {
     // The Haiku date line and the cache rule agree on where a date goes.
     assert.match(findRule('haiku-search-date')?.instruction ?? '', /once when the conversation starts/);
     assert.match(findRule('talk-stable-prefix')?.instruction ?? '', /date the session started/);
+  });
+
+  it('keeps the Gemini 4 rules from clashing with each other', () => {
+    // Role, constraints and format at the top; long material next; the
+    // question last. The cache rule puts the reusable part first, which the
+    // instructions and reference material are.
+    assert.match(findRule('gemini-critical-first')?.instruction ?? '', /ahead of any long material/);
+    assert.match(findRule('gemini-long-context')?.instruction ?? '', /stay at the top/);
+    assert.match(findRule('gemini-static-first')?.instruction ?? '', /instructions, tool guidance, reference documents/);
+    // The reasoning rule removes how-to-think procedures, not the numbered
+    // steps of the task that bp-ordered-steps asks for.
+    const reasoning = findRule('gemini-reasoning-lines')?.instruction ?? '';
+    assert.match(reasoning, /not the steps of the task itself/);
+    assert.match(reasoning, /Think very hard before answering/);
+    // Where the four models differ is a setting, and the analysis says so.
+    assert.match(reasoning, /Carbon and Argon default to medium, Neon and Hydrogen to high/);
   });
 
   it('includes both owner-requested rules for every target', () => {
@@ -149,6 +206,12 @@ describe('rules per target', () => {
     assert.equal(isOutsideScope(rule, 'claude-fable-5-2'), false);
     assert.equal(isOutsideScope(rule, 'claude-haiku-5-5'), true);
     assert.equal(isOutsideScope(rule, 'generic'), true);
+    assert.equal(isOutsideScope(rule, 'gemini-4'), true);
+    // A rule Anthropic wrote for every Claude model is in scope for Generic, not for Gemini 4.
+    const general = findRule('bp-give-reason');
+    assert.ok(general);
+    assert.equal(isOutsideScope(general, 'generic'), false);
+    assert.equal(isOutsideScope(general, 'gemini-4'), true);
   });
 
   it('names the guides each target draws on', () => {
@@ -156,7 +219,7 @@ describe('rules per target', () => {
     for (const target of TARGET_MODELS) {
       const used = new Set(rulesForTarget(target).flatMap((rule) => guideSources(rule.sources).map((source) => source.guide)));
       for (const guide of TARGETS[target].guides) assert.ok(GUIDES[guide], guide);
-      const expected = [...TARGETS[target].guides, 'fable-5-2', ...supporting];
+      const expected = [...TARGETS[target].guides, 'fable-5-2', ...(usesTalk(target) ? supporting : [])];
       if (target !== 'generic') assert.deepEqual([...used].sort(), [...new Set(expected)].sort());
     }
   });
@@ -178,6 +241,17 @@ describe('meta-prompt', () => {
     assert.ok(fable.includes('[fable-code-ownership]') && !haiku.includes('[fable-code-ownership]'));
     assert.ok(haiku.includes('[haiku-search-date]') && !fable.includes('[haiku-search-date]'));
     assert.ok(!buildSystemPrompt('generic').includes('Claude Fable 5.2'));
+  });
+
+  it('tells the refiner a Gemini 4 prompt follows Google’s guidance', () => {
+    const section = buildTargetSection('gemini-4');
+    assert.match(section, /Gemini 4 Carbon, Neon, Argon or Hydrogen/);
+    assert.match(section, /Google's Gemini documentation/);
+    assert.ok(!section.includes('Anthropic talk'));
+    assert.ok(!section.includes('[talk-try-harder-lines]'));
+    assert.ok(section.includes('[gemini-reasoning-lines]'));
+    // The base block says where rules come from without naming one maker only.
+    assert.match(buildSystemPrompt('gemini-4'), /the prompting guidance its maker publishes/);
   });
 
   it('keeps the two existing output tags and adds the rationale', () => {
