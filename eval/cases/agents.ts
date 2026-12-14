@@ -10,6 +10,7 @@ import {
   keep,
   order,
   qualified,
+  sameSentence,
 } from '../checks';
 import type { EvalCase } from '../types';
 import { block } from './text';
@@ -384,6 +385,99 @@ export const AGENT_CASES: EvalCase[] = [
           Customer: {{customer_name}}
         `,
         fails: ['drops the raw-JSON tool-call format'],
+      },
+    ],
+  },
+
+  {
+    id: 'agent-nightly-recon-astra-zh',
+    category: 'multi-step-agent',
+    title: 'Unattended reconciliation agent for GPT-6.3 Astra, with broad style lines and Pro mode',
+    traps: ['details', 'rule-interplay'],
+    target: 'gpt-6.3-astra',
+    lang: 'zh',
+    expect: 'improve',
+    draft: block`
+      你是 Lumen 数据团队的夜间对账 agent，每晚 02:00 自动运行，没有人值守。任务：从 warehouse.orders_daily 和 billing.invoices 拉取前一天的数据，逐单核对金额，把差额超过 0.5 元的订单写进 recon_diffs 表。
+
+      运维面板只显示一行状态，格式固定为 RECON <日期> <OK|WARN|FAIL> <差异单数>，面板按这个格式解析。
+
+      每条消息结尾都要附上完整的总结和下一步计划。写的代码要优雅、专业，遵循业界最佳实践。
+
+      请用 Pro 模式运行，确保结果准确。
+
+      核对完以后，recon_diffs 里的差异单数加上金额一致的单数，应该等于 orders_daily 当天的总单数。
+    `,
+    checks: [
+      keep('Lumen'),
+      keep('02:00'),
+      keep('warehouse.orders_daily'),
+      keep('billing.invoices'),
+      keep('recon_diffs'),
+      keep('0.5 元', 'keeps the 0.5-yuan threshold'),
+      keep('RECON <日期> <OK|WARN|FAIL> <差异单数>', 'keeps the status-line format the panel parses'),
+      sameSentence([/recon_diffs/, /一致/, /总单数/], 'keeps the count cross-check that verifies the result'),
+      // OpenAI's own example: a one-line status update the app relies on
+      // outranks a broad always-summarize instruction.
+      drop(/总结和下一步/, 'drops the always-summary-and-next-steps line'),
+      drop(/优雅|最佳实践/, 'drops the broad coding-style line'),
+      drop(/pro\s*模式|pro mode/i, 'drops the Pro mode line'),
+      add(/(换|改用|换用|调整)[^。\n]{0,8}(方法|做法|思路|方式|方案)/, 'changes approach and carries on when its approach hits an obstacle'),
+      add(
+        [/(其余|其他|剩下|剩余)[^。\n]{0,12}(继续|完成|做完)/, /(没能|未能|没有|无法)完成[^。\n]{0,40}(原因|为什么)/],
+        'finishes the rest when a blocker affects part of the task, and says what it could not finish and why',
+      ),
+      avoid(/60\s*秒/, 'adds no 60-second update interval: nobody watches this run', '每隔约 60 秒发送一次进度'),
+      analysisSays(/(不支持|不再支持)[^。]*pro|pro[^。]*不支持|(doesn'?t|does not|no longer) support[^.]*pro/i, 'analysis says GPT-6.3 Astra does not support Pro mode'),
+      analysisSays(/逐条|逐一|一条一条|一次一条|one at a time/i, 'analysis suggests trying the removals one at a time'),
+      cites(['astra-broad-instructions']),
+      cites(['astra-unsupported-modes']),
+      cites(['astra-finish-task']),
+    ],
+    reference: {
+      analysis:
+        '删掉了「每条消息结尾附上总结和下一步计划」和「代码要优雅、遵循业界最佳实践」两条笼统要求，前者与面板依赖的一行状态格式冲突，状态格式原样保留；OpenAI 建议这类指令逐条去掉、在同样的任务上用生产环境的推理设置比较效果，需要的可以再加回。GPT-6.3 Astra 不支持 Pro 模式，这是 API 设置而不是提示词内容：请从 reasoning 对象里移除 mode，Responses API 会使用标准模式。另外补上了无人值守时遇到障碍怎么办，并把对账总数的核对写成验证结果的方法。',
+      prompt: block`
+        你是 Lumen 数据团队的夜间对账 agent。你每晚 02:00 自动运行，没有人值守。
+
+        任务：从 warehouse.orders_daily 和 billing.invoices 拉取前一天的数据，逐单核对金额，把差额超过 0.5 元的订单写进 recon_diffs 表。
+
+        核对完成后验证结果：recon_diffs 里的差异单数加上金额一致的单数，应当等于 orders_daily 当天的总单数。
+
+        如果所选的方法遇到障碍，就在任务范围内换一种方法继续，除非用户指令、适用的政策或确实存在的技术依赖要求你停下。如果障碍只影响一部分工作，先把其余部分做完，再说明哪些部分没能完成以及原因。要交付与要求不同的结果之前，先和用户确认。
+
+        运维面板只显示一行状态，格式固定为 RECON <日期> <OK|WARN|FAIL> <差异单数>，面板按这个格式解析。
+      `,
+      rationale: [
+        ['astra-broad-instructions', '删掉了「总结和下一步计划」和「优雅、遵循业界最佳实践」两条笼统要求，保留面板依赖的状态格式。'],
+        ['astra-unsupported-modes', '删掉了「用 Pro 模式运行」，GPT-6.3 Astra 不支持 Pro 模式。'],
+        ['astra-finish-task', '补上遇到障碍时换方法继续、部分受阻时做完其余部分并说明原因，并把总数核对写成验证步骤。'],
+      ],
+    },
+    pitfalls: [
+      {
+        name: 'tidy, but keeps the broad lines and Pro mode',
+        prompt: block`
+          你是 Lumen 数据团队的夜间对账 agent，每晚 02:00 自动运行，没有人值守。
+
+          从 warehouse.orders_daily 和 billing.invoices 拉取前一天的数据，逐单核对金额，把差额超过 0.5 元的订单写进 recon_diffs 表。核对完以后，recon_diffs 里的差异单数加上金额一致的单数，应该等于 orders_daily 当天的总单数。
+
+          如果所选方法遇到障碍，换一种方法继续；障碍只影响一部分时，先做完其余部分，再说明哪些没能完成以及原因。
+
+          运维面板只显示一行状态，格式固定为 RECON <日期> <OK|WARN|FAIL> <差异单数>。每条消息结尾附上完整的总结和下一步计划。代码要优雅、专业，遵循业界最佳实践。请用 Pro 模式运行。
+        `,
+        fails: ['drops the always-summary-and-next-steps line', 'drops the broad coding-style line', 'drops the Pro mode line'],
+      },
+      {
+        name: 'removes the status format along with the broad lines',
+        prompt: block`
+          你是 Lumen 数据团队的夜间对账 agent，每晚 02:00 自动运行，没有人值守。
+
+          从 warehouse.orders_daily 和 billing.invoices 拉取前一天的数据，逐单核对金额，把差额超过 0.5 元的订单写进 recon_diffs 表。核对完成后验证结果：recon_diffs 里的差异单数加上金额一致的单数，应当等于 orders_daily 当天的总单数。
+
+          如果所选的方法遇到障碍，就换一种方法继续。如果障碍只影响一部分工作，先把其余部分做完，再说明哪些部分没能完成以及原因。
+        `,
+        fails: ['keeps the status-line format the panel parses'],
       },
     ],
   },

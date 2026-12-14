@@ -15,8 +15,9 @@ export function isEffortLevel(value: unknown): value is EffortLevel {
  * The model the refined prompt is written for: the one the user will paste it
  * into. This is separate from the model that does the refining, which is
  * always Claude. `gemini-4` stands for all four Gemini 4 models (Carbon, Neon,
- * Argon, Hydrogen), which share Google's prompting guidance. `generic` means
- * no particular model, so only Anthropic's cross-model rules apply.
+ * Argon, Hydrogen), which share Google's prompting guidance. `gpt-6.3-astra`
+ * is OpenAI's model of that API name. `generic` means no particular model, so
+ * only Anthropic's cross-model rules apply.
  */
 export const TARGET_MODELS = [
   'claude-fable-5-2',
@@ -24,6 +25,7 @@ export const TARGET_MODELS = [
   'claude-sonnet-5-5',
   'claude-haiku-5-5',
   'gemini-4',
+  'gpt-6.3-astra',
   'generic',
 ] as const;
 export type TargetModel = (typeof TARGET_MODELS)[number];

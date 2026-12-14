@@ -4,9 +4,11 @@ import { buildSystemBlocks, buildSystemPrompt, buildTargetSection } from './prom
 import { TARGET_MODELS } from './protocol';
 import {
   ALL_RULES,
+  ANTHROPIC_RULES_FOR_ASTRA,
   ANTHROPIC_RULES_FOR_GEMINI,
   CROSS_MODEL_GUIDES,
   DOCS_ROOTS,
+  FAMILY_PUBLISHER,
   GUIDES,
   type GuideSource,
   REFINER_EDIT_RULE,
@@ -29,6 +31,11 @@ const guideSources = (sources: readonly (typeof ALL_RULES)[number]['sources'][nu
   sources.filter((source): source is GuideSource => !isTalkSource(source));
 const TALK_RULES = ALL_RULES.filter((rule) => rule.id.startsWith('talk-'));
 const CLAUDE_TARGETS = TARGET_MODELS.filter((target) => TARGETS[target].family === 'claude');
+/** Anthropic rules a target built on another maker's guidance keeps on purpose. */
+const BORROWED: Partial<Record<(typeof TARGET_MODELS)[number], readonly string[]>> = {
+  'gemini-4': ANTHROPIC_RULES_FOR_GEMINI,
+  'gpt-6.3-astra': ANTHROPIC_RULES_FOR_ASTRA,
+};
 
 describe('rule catalogue', () => {
   it('has unique ids, none of them the reserved one', () => {
@@ -50,7 +57,7 @@ describe('rule catalogue', () => {
         } else {
           const roots = DOCS_ROOTS[GUIDES[source.guide].publisher];
           assert.ok(roots.some((root) => url.startsWith(`${root}/`)), `${rule.id}: ${url}`);
-          assert.match(url, /#[a-z0-9-]+$/, `${rule.id}: ${url}`);
+          assert.match(url, /#[a-z0-9.-]+$/, `${rule.id}: ${url}`);
           assert.ok(source.section.length > 0);
         }
       }
@@ -81,13 +88,12 @@ describe('rule catalogue', () => {
       'claude-haiku-5-5': 'haiku-5-5',
     } as const;
     for (const rule of ALL_RULES) {
+      const family = rule.scope === 'all' ? 'claude' : TARGETS[rule.scope].family;
       for (const source of guideSources(rule.sources)) {
+        // Every rule cites only its own maker's pages.
+        assert.equal(GUIDES[source.guide].publisher, FAMILY_PUBLISHER[family], rule.id);
         if (rule.scope === 'all') assert.ok(CROSS_MODEL_GUIDES.includes(source.guide), `${rule.id}: ${source.guide}`);
-        else if (rule.scope === 'gemini-4') assert.equal(GUIDES[source.guide].publisher, 'Google', rule.id);
-        else assert.equal(source.guide, guideOf[rule.scope], rule.id);
-      }
-      if (rule.scope !== 'gemini-4') {
-        for (const source of guideSources(rule.sources)) assert.equal(GUIDES[source.guide].publisher, 'Anthropic', rule.id);
+        else if (family === 'claude') assert.equal(source.guide, guideOf[rule.scope as keyof typeof guideOf], rule.id);
       }
       if (rule.scope !== 'all') assert.ok(!rule.sources.some(isTalkSource), `${rule.id}: talk rules hold for all models`);
     }
@@ -109,7 +115,7 @@ describe('rules per target', () => {
     for (const target of TARGET_MODELS) {
       for (const rule of rulesForTarget(target)) {
         if (rule.id === 'fable-exception-in-rule') continue; // applied to every target on purpose
-        if (target === 'gemini-4' && (ANTHROPIC_RULES_FOR_GEMINI as readonly string[]).includes(rule.id)) continue;
+        if (BORROWED[target]?.includes(rule.id)) continue;
         assert.ok(!isOutsideScope(rule, target), `${rule.id} is listed for ${target}`);
       }
     }
@@ -134,6 +140,46 @@ describe('rules per target', () => {
     assert.equal(TARGETS['gemini-4'].family, 'gemini');
   });
 
+  it('builds the GPT-6.3 Astra target from OpenAI’s guide, borrowing only the listed Anthropic rules', () => {
+    const rules = rulesForTarget('gpt-6.3-astra');
+    const anthropic = rules.filter((rule) =>
+      guideSources(rule.sources).some((source) => GUIDES[source.guide].publisher === 'Anthropic'),
+    );
+    assert.deepEqual(anthropic.map((rule) => rule.id).sort(), ['fable-exception-in-rule', ...ANTHROPIC_RULES_FOR_ASTRA].sort());
+    for (const rule of anthropic) assert.ok(isOutsideScope(rule, 'gpt-6.3-astra'), rule.id);
+    // Every other rule cites OpenAI's guide to this model, and nothing else.
+    for (const rule of rules.filter((rule) => !anthropic.includes(rule))) {
+      assert.equal(rule.scope, 'gpt-6.3-astra', rule.id);
+      assert.ok(rule.id.startsWith('astra-'), rule.id);
+      for (const source of guideSources(rule.sources)) assert.equal(source.guide, 'gpt-6-3-astra', rule.id);
+      assert.match(sourceUrl(rule.sources[0]!), /^https:\/\/developers\.openai\.com\/api\/docs\/guides\/latest-model\?model=gpt-6\.3-astra#gpt-6\.3-astra-/);
+    }
+    // Neither the talk nor a Claude model's own guide, nor Google's pages, speak for GPT-6.3 Astra.
+    assert.ok(!usesTalk('gpt-6.3-astra'));
+    assert.ok(!rules.some((rule) => rule.id.startsWith('gemini-')));
+    assert.equal(TARGETS['gpt-6.3-astra'].family, 'gpt');
+    assert.deepEqual(TARGETS['gpt-6.3-astra'].guides, ['gpt-6-3-astra', 'best-practices']);
+  });
+
+  it('cites every subsection of OpenAI’s prompting section for GPT-6.3 Astra', () => {
+    const sections = new Set(
+      rulesForTarget('gpt-6.3-astra').flatMap((rule) =>
+        guideSources(rule.sources).filter((source) => source.guide === 'gpt-6-3-astra').map((source) => source.section),
+      ),
+    );
+    for (const section of [
+      'Prompting best practices',
+      'Independent judgment',
+      'Task completion',
+      'Progress updates',
+      'Writing for others',
+      'Code-driven animation',
+      'Migrating from GPT-6.2 Astra',
+    ]) {
+      assert.ok(sections.has(section), section);
+    }
+  });
+
   it('says why a rule written for another model or maker applies', () => {
     const exception = findRule('fable-exception-in-rule');
     const reason = findRule('bp-give-reason');
@@ -141,8 +187,13 @@ describe('rules per target', () => {
     assert.ok(exception && reason && gemini);
     assert.match(outsideScopeNote(exception, 'gemini-4') ?? '', /every target as its own rule/);
     assert.match(outsideScopeNote(reason, 'gemini-4') ?? '', /Claude models, not for Gemini 4/);
+    assert.match(outsideScopeNote(reason, 'gemini-4') ?? '', /Google's Gemini pages do not cover the point/);
+    assert.match(outsideScopeNote(reason, 'gpt-6.3-astra') ?? '', /Claude models, not for GPT-6\.3 Astra/);
+    assert.match(outsideScopeNote(reason, 'gpt-6.3-astra') ?? '', /OpenAI's guide to this model does not cover the point/);
+    assert.match(outsideScopeNote(exception, 'gpt-6.3-astra') ?? '', /every target as its own rule/);
     assert.equal(outsideScopeNote(reason, 'generic'), null);
     assert.equal(outsideScopeNote(gemini, 'gemini-4'), null);
+    assert.equal(outsideScopeNote(findRule('astra-finish-task')!, 'gpt-6.3-astra'), null);
   });
 
   it('limits the generic target to cross-model sources, plus the exception rule', () => {
@@ -190,6 +241,31 @@ describe('rules per target', () => {
     assert.match(reasoning, /Carbon and Argon default to medium, Neon and Hydrogen to high/);
   });
 
+  it('keeps the GPT-6.3 Astra rules from clashing with each other or with the draft', () => {
+    // Removing broad instructions must not remove what another rule adds, nor
+    // a format the application relies on (OpenAI's own example: a one-line
+    // status update beats an always-include-a-summary line).
+    const broad = findRule('astra-broad-instructions')?.instruction ?? '';
+    assert.match(broad, /another rule in this list asks for/);
+    assert.match(broad, /output formats the application relies on/);
+    assert.match(broad, /one-line status update/);
+    assert.match(broad, /one at a time/);
+    // Carrying on past obstacles never overrides a stop the draft asks for.
+    const finish = findRule('astra-finish-task')?.instruction ?? '';
+    assert.match(finish, /without supervision/);
+    assert.match(finish, /unless the user's instructions, an applicable policy or a genuine technical dependency/);
+    assert.match(finish, /Keep every stop or approval rule the draft sets/);
+    // Behaviours OpenAI offers for tuning are added only where the draft calls for them.
+    assert.match(findRule('astra-independent-judgment')?.instruction ?? '', /Leave this out when the draft says nothing/);
+    assert.match(findRule('astra-progress-updates')?.instruction ?? '', /bracketed placeholder/);
+    assert.doesNotMatch(findRule('astra-progress-updates')?.instruction ?? '', /60 seconds/);
+    // The unsupported modes are API settings; the analysis says how to change them.
+    const modes = findRule('astra-unsupported-modes')?.instruction ?? '';
+    assert.match(modes, /Pro mode or Ultrafast mode/);
+    assert.match(modes, /remove `mode` from the `reasoning` object/);
+    assert.match(modes, /`service_tier` to "fast"/);
+  });
+
   it('includes both owner-requested rules for every target', () => {
     for (const target of TARGET_MODELS) {
       const list = ids(target);
@@ -207,11 +283,13 @@ describe('rules per target', () => {
     assert.equal(isOutsideScope(rule, 'claude-haiku-5-5'), true);
     assert.equal(isOutsideScope(rule, 'generic'), true);
     assert.equal(isOutsideScope(rule, 'gemini-4'), true);
-    // A rule Anthropic wrote for every Claude model is in scope for Generic, not for Gemini 4.
+    assert.equal(isOutsideScope(rule, 'gpt-6.3-astra'), true);
+    // A rule Anthropic wrote for every Claude model is in scope for Generic, not for Gemini 4 or GPT-6.3 Astra.
     const general = findRule('bp-give-reason');
     assert.ok(general);
     assert.equal(isOutsideScope(general, 'generic'), false);
     assert.equal(isOutsideScope(general, 'gemini-4'), true);
+    assert.equal(isOutsideScope(general, 'gpt-6.3-astra'), true);
   });
 
   it('names the guides each target draws on', () => {
@@ -252,6 +330,27 @@ describe('meta-prompt', () => {
     assert.ok(section.includes('[gemini-reasoning-lines]'));
     // The base block says where rules come from without naming one maker only.
     assert.match(buildSystemPrompt('gemini-4'), /the prompting guidance its maker publishes/);
+  });
+
+  it('tells the refiner a GPT-6.3 Astra prompt follows OpenAI’s guidance', () => {
+    const section = buildTargetSection('gpt-6.3-astra');
+    assert.match(section, /run on GPT-6\.3 Astra \(API model gpt-6\.3-astra\)/);
+    assert.match(section, /OpenAI's guide to this model/);
+    assert.ok(!section.includes('Anthropic talk'));
+    assert.ok(!section.includes('Google'));
+    assert.ok(!section.includes('[talk-try-harder-lines]'));
+    assert.ok(section.includes('[astra-broad-instructions]'));
+    assert.ok(section.includes('<rationale target="gpt-6.3-astra">'));
+  });
+
+  it('leaves the target section of every earlier target as it was', () => {
+    // Adding a target must not change what the refiner is told for the others,
+    // or every cached prefix and eval recording for them goes stale.
+    assert.ok(buildTargetSection('gemini-4').startsWith('<target_model>\nThe refined prompt will be run on a Gemini 4 model'));
+    assert.ok(buildTargetSection('claude-opus-5-5').startsWith('<target_model>\nThe refined prompt will be run on Claude Opus 5.5.'));
+    for (const target of TARGET_MODELS) {
+      if (target !== 'gpt-6.3-astra') assert.ok(!buildTargetSection(target).includes('astra-'), target);
+    }
   });
 
   it('keeps the two existing output tags and adds the rationale', () => {
