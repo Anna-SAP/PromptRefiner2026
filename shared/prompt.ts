@@ -87,6 +87,15 @@ The app locates these tags to lay out the result, so write them exactly as shown
 const GEMINI_4_INTRO =
   'The refined prompt will be run on a Gemini 4 model: Gemini 4 Carbon, Neon, Argon or Hydrogen. Google gives the same prompting guidance for all four; they differ in API settings such as the default thinking level, not in how a prompt is written. The rules below come from Google\'s Gemini documentation, plus a few general rules from Anthropic\'s prompting guidance on points Google\'s pages do not cover.';
 
+const GPT_6_3_ASTRA_INTRO =
+  'The refined prompt will be run on GPT-6.3 Astra (API model gpt-6.3-astra), OpenAI\'s flagship model for coding, visual design and professional work. The rules below come from OpenAI\'s guide to this model, plus a few general rules from Anthropic\'s prompting guidance on points OpenAI\'s guide does not cover. Several of OpenAI\'s rules start from excerpts of its Codex system prompt, which it offers for tuning a behaviour that needs it.';
+
+/** Targets whose rules come from another maker's guidance, with what the refiner is told about them. */
+const OTHER_MAKER_INTROS: Partial<Record<TargetModel, string>> = {
+  'gemini-4': GEMINI_4_INTRO,
+  'gpt-6.3-astra': GPT_6_3_ASTRA_INTRO,
+};
+
 /**
  * The part of the meta-prompt that changes with the target model: which model
  * the refined prompt is for, and the rules from its maker's guidance for it.
@@ -96,9 +105,8 @@ export function buildTargetSection(target: TargetModel): string {
   const intro =
     target === 'generic'
       ? 'No particular model is targeted. The refined prompt may be run on any current Claude model, so the rules below are the ones that hold across those models, from Anthropic\'s prompting guidance and from an Anthropic talk on prompts written for older models.'
-      : TARGETS[target].family === 'gemini'
-        ? GEMINI_4_INTRO
-        : `The refined prompt will be run on ${TARGETS[target].label}. The rules below are the ones that apply when writing for that model, from Anthropic's prompting guidance and from an Anthropic talk on prompts written for older models.`;
+      : (OTHER_MAKER_INTROS[target] ??
+        `The refined prompt will be run on ${TARGETS[target].label}. The rules below are the ones that apply when writing for that model, from Anthropic's prompting guidance and from an Anthropic talk on prompts written for older models.`);
   const rules = rulesForTarget(target)
     .map((rule) => `[${rule.id}] ${rule.instruction}`)
     .join('\n\n');

@@ -6,14 +6,17 @@
  *
  *   npm run check:links
  *
- * It needs network access to platform.claude.com, aistudio.google.com and
- * docs.cloud.google.com, so it is not part of `npm test`. Run it after editing
- * rules.ts, and from time to time, because the guides are revised.
+ * It needs network access to platform.claude.com, aistudio.google.com,
+ * docs.cloud.google.com and developers.openai.com, so it is not part of
+ * `npm test`. Run it after editing rules.ts, and from time to time, because the
+ * guides are revised.
  *
- * Anthropic's pages and the Google Cloud pages carry the anchor as the `id` of
- * an HTML heading. Google AI Studio answers a request without a browser's
- * Accept header with the page's Markdown source, where the anchor follows the
- * heading as `{% id="…" %}`; the page in a browser gives the heading that id.
+ * Anthropic's pages, the Google Cloud pages and OpenAI's pages carry the anchor
+ * as the `id` of an HTML heading. OpenAI's anchors contain dots
+ * (`gpt-6.3-astra-task-completion`). Google AI Studio answers a request
+ * without a browser's Accept header with the page's Markdown source, where the
+ * anchor follows the heading as `{% id="…" %}`; the page in a browser gives the
+ * heading that id.
  */
 import { ALL_RULES, GUIDES, type GuideId, isTalkSource, sourceUrl } from '../shared/rules';
 
@@ -40,9 +43,10 @@ for (const rule of ALL_RULES) {
     if (isTalkSource(source)) continue;
     const html = pages.get(source.guide);
     if (!html) continue;
+    const anchor = source.anchor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const hasAnchor =
-      new RegExp(`<h[1-6][^>]*\\bid="${source.anchor}"`).test(html) ||
-      new RegExp(`^#{1,6} .*\\{%[^%]*\\bid="${source.anchor}"[^%]*%\\}\\s*$`, 'm').test(html);
+      new RegExp(`<h[1-6][^>]*\\bid="${anchor}"`).test(html) ||
+      new RegExp(`^#{1,6} .*\\{%[^%]*\\bid="${anchor}"[^%]*%\\}\\s*$`, 'm').test(html);
     const hasHeading = html.includes(source.section) || html.includes(source.section.replace(/'/g, '’'));
     if (hasAnchor && hasHeading) {
       console.log(`ok    ${rule.id}  ${sourceUrl(source)}`);

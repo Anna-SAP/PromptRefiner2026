@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import type { EffortLevel } from '../../shared/protocol';
+import type { EffortLevel, TargetModel } from '../../shared/protocol';
+import { TARGETS } from '../../shared/rules';
 
 // The wording follows "Calibrate effort" in Anthropic's guide to prompting
 // Claude Fable 5.2, the model this app refines with by default: `high` is the
@@ -17,6 +18,8 @@ const OPTIONS: { value: EffortLevel; label: string; hint: string }[] = [
 
 interface EffortSelectProps {
   value: EffortLevel;
+  /** The model the refined prompt is for. It does not change what effort sets, only how the hint says it. */
+  target: TargetModel;
   disabled: boolean;
   onChange: (value: EffortLevel) => void;
 }
@@ -26,11 +29,17 @@ interface EffortSelectProps {
  *
  * The line under the buttons says what the selected level means. Pointing at
  * or focusing another level previews its description before choosing it.
+ *
+ * Claude does the refining whatever the target model is, so effort is always
+ * Claude's. When the target is another maker's model, the last line says so
+ * and names that model's own reasoning setting, which the user sets in the
+ * request they send to it.
  */
-export default function EffortSelect({ value, disabled, onChange }: EffortSelectProps) {
+export default function EffortSelect({ value, target, disabled, onChange }: EffortSelectProps) {
   const id = useId();
   const [preview, setPreview] = useState<EffortLevel | null>(null);
   const described = preview ?? value;
+  const ownReasoningSetting = TARGETS[target].ownReasoningSetting;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -82,7 +91,11 @@ export default function EffortSelect({ value, disabled, onChange }: EffortSelect
         ))}
       </div>
 
-      <p className="text-xs text-slate-500">Effort sets how much Claude thinks, not how long the result is.</p>
+      <p className="text-xs text-slate-500">
+        {ownReasoningSetting
+          ? `Effort sets how much Claude thinks while it refines your prompt, not how long the result is. ${ownReasoningSetting} is a separate setting in the API request you send to that model.`
+          : 'Effort sets how much Claude thinks, not how long the result is.'}
+      </p>
     </div>
   );
 }

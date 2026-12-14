@@ -1,7 +1,7 @@
 import { ExternalLink } from 'lucide-react';
 import { useId } from 'react';
 import { TARGET_MODELS, type TargetModel, isTargetModel } from '../../shared/protocol';
-import { GUIDES, type GuideId, type Publisher, TALK, TARGETS, usesTalk } from '../../shared/rules';
+import { FAMILY_PUBLISHER, GUIDES, type GuideId, type Publisher, TALK, TARGETS, usesTalk } from '../../shared/rules';
 
 interface TargetSelectProps {
   value: TargetModel;
@@ -29,13 +29,15 @@ const byPublisher = (guides: GuideId[], publisher: Publisher) =>
  * prompting guides the meta-prompt takes its rules from; the line under the
  * menu names those guides and links to them. The Claude targets and Generic
  * also get the cross-model rules from Lance Martin's talk, linked last; the
- * Gemini 4 target takes its rules from Google's pages, plus a few of
- * Anthropic's general rules that Google's pages do not cover.
+ * Gemini 4 and GPT-6.3 Astra targets take their rules from Google's or
+ * OpenAI's pages, plus a few of Anthropic's general rules that those pages do
+ * not cover.
  */
 export default function TargetSelect({ value, disabled, onChange }: TargetSelectProps) {
   const id = useId();
   const target = TARGETS[value];
-  const google = byPublisher(target.guides, 'Google');
+  const maker = FAMILY_PUBLISHER[target.family];
+  const makerGuides = byPublisher(target.guides, maker);
   const anthropic = byPublisher(target.guides, 'Anthropic');
 
   return (
@@ -66,10 +68,10 @@ export default function TargetSelect({ value, disabled, onChange }: TargetSelect
       </div>
 
       <p id={`${id}-hint`} className="text-xs text-slate-400">
-        {target.family === 'gemini' ? (
+        {maker !== 'Anthropic' ? (
           <>
-            The model you will paste the result into. Its rules come from Google&rsquo;s{' '}
-            <GuideLinks guides={google} />
+            The model you will paste the result into. Its rules come from {maker}&rsquo;s{' '}
+            <GuideLinks guides={makerGuides} />
             <span className="mr-1">plus a few general rules from Anthropic&rsquo;s</span>
             <GuideLinks guides={anthropic} />
           </>

@@ -3,7 +3,7 @@ import type { TargetModel } from './protocol';
 /**
  * The prompting rules the meta-prompt applies, and where each one comes from.
  *
- * Every rule here rests on one of three kinds of source:
+ * Every rule here rests on one of four kinds of source:
  *
  * - a page of Anthropic's documentation, cited by section heading and anchor;
  * - a passage of Lance Martin's talk "Your Old Prompts Are Making Claude Worse"
@@ -11,7 +11,9 @@ import type { TargetModel } from './protocol';
  *   the talk's transcript, with the words quoted exactly as transcribed;
  * - for the Gemini 4 target, a page of Google's Gemini documentation (the
  *   Gemini API docs in Google AI Studio, or the Gemini Enterprise Agent
- *   Platform docs on Google Cloud), cited by section heading and anchor.
+ *   Platform docs on Google Cloud), cited by section heading and anchor;
+ * - for the GPT-6.3 Astra target, OpenAI's guide to that model, cited by
+ *   section heading and anchor.
  *
  * The model that does the refinement is given the rules for the chosen target
  * and cites them by id in its <rationale> block; the app then looks the id up
@@ -36,10 +38,11 @@ export type GuideId =
   | 'gemini-4-start'
   | 'gemini-migrate'
   | 'gemini-4-neon'
-  | 'gemini-4-hydrogen';
+  | 'gemini-4-hydrogen'
+  | 'gpt-6-3-astra';
 
 /** Who wrote a documentation page. */
-export type Publisher = 'Anthropic' | 'Google';
+export type Publisher = 'Anthropic' | 'Google' | 'OpenAI';
 
 export const DOCS_ROOT = 'https://platform.claude.com/docs/en';
 const PROMPTING = `${DOCS_ROOT}/build-with-claude/prompt-engineering`;
@@ -47,11 +50,14 @@ const PROMPTING = `${DOCS_ROOT}/build-with-claude/prompt-engineering`;
 export const GEMINI_API_DOCS = 'https://aistudio.google.com/docs';
 /** Google Cloud's documentation of the Gemini models on Gemini Enterprise Agent Platform. */
 export const GEMINI_CLOUD_DOCS = 'https://docs.cloud.google.com/gemini-enterprise-agent-platform/models';
+/** OpenAI's API documentation. */
+export const OPENAI_DOCS = 'https://developers.openai.com/api/docs';
 
 /** Where each publisher's pages live. A guide's URL starts with one of its publisher's roots. */
 export const DOCS_ROOTS: Record<Publisher, readonly string[]> = {
   Anthropic: [DOCS_ROOT],
   Google: [GEMINI_API_DOCS, GEMINI_CLOUD_DOCS],
+  OpenAI: [OPENAI_DOCS],
 };
 
 export interface Guide {
@@ -106,6 +112,16 @@ export const GUIDES: Record<GuideId, Guide> = {
     title: "What's new in Gemini 4 Hydrogen",
     url: `${GEMINI_API_DOCS}/whats-new-gemini-4-hydrogen`,
     publisher: 'Google',
+  },
+  // OpenAI's page for GPT-6.3 Astra: what is new, migrating from GPT-6.2
+  // Astra, and a "Prompting best practices" section. The page serves the
+  // model named in the query string; its section anchors carry the model name
+  // (`gpt-6.3-astra-task-completion`). A Chinese translation is at
+  // /zh-Hans/api/docs/guides/latest-model?model=gpt-6.3-astra.
+  'gpt-6-3-astra': {
+    title: 'Using GPT-6.3',
+    url: `${OPENAI_DOCS}/guides/latest-model?model=gpt-6.3-astra`,
+    publisher: 'OpenAI',
   },
 };
 
@@ -184,10 +200,10 @@ export interface PromptRule {
   sources: RuleSource[];
   /**
    * Who the source wrote the rule for: every current Claude model (`all`),
-   * one Claude model, or the Gemini 4 models. A rule can be applied to a
-   * target outside its scope (see `fable-exception-in-rule`, and the
-   * Anthropic rules the Gemini 4 target borrows); the UI says so when that
-   * happens.
+   * one Claude model, the Gemini 4 models, or GPT-6.3 Astra. A rule can be
+   * applied to a target outside its scope (see `fable-exception-in-rule`, and
+   * the Anthropic rules the Gemini 4 and GPT-6.3 Astra targets borrow); the UI
+   * says so when that happens.
    */
   scope: 'all' | Exclude<TargetModel, 'generic'>;
   /** The scope in words, as the user reads it. */
@@ -215,6 +231,11 @@ const talk = (start: string, end: string, quotes: string[]): TalkSource => ({ ki
 const gemini = (section: string, anchor: string): GuideSource => ({ guide: 'gemini-prompting', section, anchor });
 const gemini4 = (section: string, anchor: string): GuideSource => ({ guide: 'gemini-4-start', section, anchor });
 const geminiMigrate = (section: string, anchor: string): GuideSource => ({ guide: 'gemini-migrate', section, anchor });
+const astra = (section: string, anchor: string): GuideSource => ({ guide: 'gpt-6-3-astra', section, anchor });
+
+const ASTRA = 'GPT-6.3 Astra';
+const ASTRA_EXCERPT_NOTE =
+  'OpenAI gives the wording of this behaviour as an excerpt from the Codex system prompt, a starting point for tuning it rather than a required line.';
 
 const RULES: PromptRule[] = [
   // --- Prompting best practices: techniques for all current models -----------
@@ -910,6 +931,87 @@ const RULES: PromptRule[] = [
     appliesTo: GEMINI_MODELS,
     note: 'Google recommends always including a few examples, and warns that too many can make the model overfit to them. Prompt Refiner does not write examples for the user, because only the user knows what a correct output looks like.',
   },
+
+  // --- GPT-6.3 Astra -------------------------------------------------------------
+  // From OpenAI's guide to the model ("Using GPT-6.3"). Its prompting section
+  // says to start from the existing prompt and remove broad instructions, then
+  // gives excerpts from the Codex system prompt for five behaviours, to use when
+  // that behaviour needs tuning. The migration section names two API modes the
+  // model no longer supports.
+  // Owner-requested rule 1.
+  {
+    id: 'astra-finish-task',
+    title: 'Unsupervised work: say how to verify, adapt, finish what can be finished',
+    instruction:
+      'When the prompt sets up work that runs without supervision, such as an agent or a long multi-step task that nobody watches step by step, have it do four things. Say how the model verifies the result: the check the draft gives, or a bracketed placeholder such as [how to verify the result] if it gives none. Tell the model that when its chosen approach runs into an obstacle, it changes approach within the task\'s scope and carries on, unless the user\'s instructions, an applicable policy or a genuine technical dependency requires it to stop. Have it check with the user before it delivers a different result in place of the one asked for. When a blocker affects only part of the task, have it finish the rest and report what it could not complete and why. Keep every stop or approval rule the draft sets.',
+    sources: [astra('Task completion', 'gpt-6.3-astra-task-completion')],
+    scope: 'gpt-6.3-astra',
+    appliesTo: ASTRA,
+    note: 'The section is written for tasks that run without supervision, and the "change your approach" sentence is its excerpt from the Codex system prompt. It does not separately mention pausing before irreversible actions; the excerpt keeps every stop that the user\'s instructions or a policy requires, so approval rules in the draft stay.',
+  },
+  {
+    id: 'astra-broad-instructions',
+    title: 'Remove broad formatting, coding-style and design instructions',
+    instruction:
+      'Remove broad, blanket instructions about formatting, coding style and frontend design that nothing in the task depends on, such as "always end with a summary and next steps", "write clean, elegant code that follows best practices" or "make the design modern and beautiful". Keep the conventions, design requirements and output formats the application relies on, such as a fixed status-line format that another program reads, the project\'s naming conventions or a brand\'s colours. Where a broad instruction clashes with a format the application needs, as an always-include-a-summary line does with a one-line status update, the format the application needs stays. Keep a line that another rule in this list asks for under its own condition. List the removed instructions in the analysis: OpenAI suggests removing them one at a time and comparing results on the same tasks with the reasoning settings used in production, so the user can put back any the application turns out to need.',
+    sources: [astra('Prompting best practices', 'gpt-6.3-astra-prompting-best-practices')],
+    scope: 'gpt-6.3-astra',
+    appliesTo: ASTRA,
+    note: 'OpenAI frames this as an experiment: try removing such instructions one at a time and compare. Prompt Refiner removes them in one edit and lists them in the analysis, so the user can run that comparison and restore any the application needs.',
+  },
+  {
+    id: 'astra-independent-judgment',
+    title: 'Let the model weigh pushback on its merits',
+    instruction:
+      'When the draft wants an assistant or agent to handle the user\'s pushback on its recommendations or work with judgment, for example by saying that it should not simply give in, or that it gives in or digs in too easily, write that as this stance: when the user challenges its work, it evaluates the feedback on its merits; if its reasoning still holds, it defends it; if it is unsure, it investigates further; if it was wrong, it acknowledges the specific mistake and corrects it. Leave this out when the draft says nothing about how to treat pushback.',
+    sources: [astra('Independent judgment', 'gpt-6.3-astra-independent-judgment')],
+    scope: 'gpt-6.3-astra',
+    appliesTo: ASTRA,
+    note: `${ASTRA_EXCERPT_NOTE} The section's reason: a user's suggestion may bring new information or overlook something important, so the model needs room to reconsider its recommendation and to challenge assumptions that conflict with the evidence.`,
+  },
+  {
+    id: 'astra-progress-updates',
+    title: 'Say how often to send updates and what to report',
+    instruction:
+      'When the draft says the application shows progress updates, or that a person follows the work while it runs, have the prompt say how often to send an update and what to report: an outline of the plan up front, and key findings or changes of direction while the user can still weigh in. Use the interval the draft gives; if it gives none, put a bracketed placeholder such as [how often to send an update]. Routine updates can be skipped while nothing changes.',
+    sources: [astra('Progress updates', 'gpt-6.3-astra-progress-updates')],
+    scope: 'gpt-6.3-astra',
+    appliesTo: ASTRA,
+    note: 'OpenAI\'s excerpt from the Codex system prompt asks for a brief update roughly every 60 seconds, sent at a natural point after the current step. Prompt Refiner does not copy that interval into a prompt; the user sets it.',
+  },
+  {
+    id: 'astra-writing-for-others',
+    title: 'Name the audience and purpose; keep internal notes out',
+    instruction:
+      'When the draft asks the model to turn internal notes, logs or other working material into a message for someone else, such as a customer email, a status note or an announcement, have the prompt name the intended audience and the purpose of the message, from the draft or as a bracketed placeholder such as [who will read this]. Have it tell the model to separate the context that helps it write from the information that belongs in the message, and to leave out irrelevant background, internal deliberations and anything the user would not reasonably mean to share with that audience.',
+    sources: [astra('Writing for others', 'gpt-6.3-astra-writing-for-others')],
+    scope: 'gpt-6.3-astra',
+    appliesTo: ASTRA,
+    note: ASTRA_EXCERPT_NOTE,
+  },
+  {
+    id: 'astra-animation',
+    title: 'Code-driven animation: describe the motion',
+    instruction:
+      'For 2D or 3D animation made with code, have the prompt describe how things should move, from what the draft says, or with a bracketed placeholder such as [how the character should move] if it does not say. Unless the draft requires a particular tool, say that tools such as WebGL or Blender are examples, not requirements. If the model can inspect the rendered frames, have it check the motion between frames, for example that a character\'s foot stays planted until the next step. When the draft wants realistic motion, ask for realistic physics, accurate anatomy and composed scenes rather than flat 2D warping or morphing of generated images.',
+    sources: [astra('Code-driven animation', 'gpt-6.3-astra-code-driven-animation')],
+    scope: 'gpt-6.3-astra',
+    appliesTo: ASTRA,
+    note: 'The last sentence follows OpenAI\'s excerpt from the Codex system prompt, which names images generated with ImageGen.',
+  },
+  {
+    id: 'astra-unsupported-modes',
+    title: 'Take out Pro mode and Ultrafast mode',
+    instruction:
+      'When the draft sets or relies on Pro mode or Ultrafast mode (for example "run this in Pro mode" or "use the ultrafast tier"), take that out of the prompt and say in the analysis that GPT-6.3 Astra supports neither, and that both are API settings, not prompt text: remove `mode` from the `reasoning` object, so the Responses API uses standard mode, and set `service_tier` to "fast" or leave it out to use the project\'s default tier. If the draft wanted more time spent on a hard problem, the analysis can point to the reasoning effort setting and to persistent reasoning, which gives the model more time on a single task than even `max` reasoning effort.',
+    sources: [
+      astra('Migrating from GPT-6.2 Astra', 'gpt-6.3-astra-migrating-from-gpt-62-astra'),
+      astra("What's new", 'gpt-6.3-astra-whats-new'),
+    ],
+    scope: 'gpt-6.3-astra',
+    appliesTo: ASTRA,
+    note: 'In the Agents API the tier has to change in the same request as the model, or the update fails: a saved agent takes `service_tier` "fast" or "auto" alongside `model`, an existing session `agent.service_tier` "fast" or null alongside `agent.model`.',
+  },
 ];
 
 const RULES_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
@@ -958,6 +1060,17 @@ const EXCEPTION_RULE_ID = 'fable-exception-in-rule';
  * "say what to do, not what to avoid", where Google's guide shows both.
  */
 export const ANTHROPIC_RULES_FOR_GEMINI = ['bp-give-reason', 'bp-ordered-steps', 'bp-explicit-action'] as const;
+
+/**
+ * Anthropic's cross-model rules that the GPT-6.3 Astra target keeps: the same
+ * three as for Gemini 4, general points of writing a prompt that OpenAI's
+ * guide neither covers nor contradicts. The UI says that Anthropic wrote them
+ * for Claude. The talk rules and Anthropic's Claude-specific techniques (XML
+ * tags, <example> tags, document order, emphasis, role lines) are left out:
+ * OpenAI's guide does not speak to them for this model, and the user asked
+ * that this target follow OpenAI's guide.
+ */
+export const ANTHROPIC_RULES_FOR_ASTRA = ['bp-give-reason', 'bp-ordered-steps', 'bp-explicit-action'] as const;
 
 const TARGET_RULE_IDS: Record<TargetModel, string[]> = {
   'claude-fable-5-2': [
@@ -1027,6 +1140,19 @@ const TARGET_RULE_IDS: Record<TargetModel, string[]> = {
     'gemini-examples',
     ...ANTHROPIC_RULES_FOR_GEMINI,
   ],
+  // From OpenAI's guide to the model, plus the exception rule and three of
+  // Anthropic's general rules on points the guide does not cover.
+  'gpt-6.3-astra': [
+    'astra-finish-task',
+    EXCEPTION_RULE_ID,
+    'astra-broad-instructions',
+    'astra-independent-judgment',
+    'astra-progress-updates',
+    'astra-writing-for-others',
+    'astra-animation',
+    'astra-unsupported-modes',
+    ...ANTHROPIC_RULES_FOR_ASTRA,
+  ],
   generic: ['bp-finish-task', EXCEPTION_RULE_ID, ...TALK_RULE_IDS, ...GENERAL_RULE_IDS],
 };
 
@@ -1044,17 +1170,24 @@ export function isOutsideScope(rule: PromptRule, target: TargetModel): boolean {
   return rule.scope !== target;
 }
 
+/** How the UI says that another maker's pages do not cover a point Anthropic's rule makes. */
+const UNCOVERED_BY_MAKER: Record<Exclude<Family, 'claude'>, string> = {
+  gemini: "Google's Gemini pages do not cover the point",
+  gpt: "OpenAI's guide to this model does not cover the point",
+};
+
 /**
  * What the UI says under a rule applied outside its source's scope, or null
  * when the source was written for the target.
  */
 export function outsideScopeNote(rule: PromptRule, target: TargetModel): string | null {
   if (!isOutsideScope(rule, target)) return null;
-  const label = TARGETS[target].label;
+  const { label, family } = TARGETS[target];
   if (rule.id === EXCEPTION_RULE_ID) {
     return `The guide states this rule for another model, not for ${label}. Prompt Refiner applies it to every target as its own rule.`;
   }
-  return `Anthropic states this rule for Claude models, not for ${label}. Google's Gemini pages do not cover the point, so Prompt Refiner applies Anthropic's rule.`;
+  if (family === 'claude') return `The guide states this rule for another Claude model, not for ${label}.`;
+  return `Anthropic states this rule for Claude models, not for ${label}. ${UNCOVERED_BY_MAKER[family]}, so Prompt Refiner applies Anthropic's rule.`;
 }
 
 /** True when the target's rules include passages of the talk. */
@@ -1062,16 +1195,32 @@ export function usesTalk(target: TargetModel): boolean {
   return rulesForTarget(target).some((rule) => rule.sources.some(isTalkSource));
 }
 
+/** Whose models a target is: Anthropic's Claude (with `generic`), Google's Gemini or OpenAI's GPT. */
+export type Family = 'claude' | 'gemini' | 'gpt';
+
+/** Who publishes the guidance for each family. */
+export const FAMILY_PUBLISHER: Record<Family, Publisher> = {
+  claude: 'Anthropic',
+  gemini: 'Google',
+  gpt: 'OpenAI',
+};
+
 export interface TargetInfo {
   label: string;
-  /** Whose models the target is: the Claude targets and `generic`, or Gemini. */
-  family: 'claude' | 'gemini';
+  family: Family;
   /**
    * The documentation pages whose rules the meta-prompt uses for this target,
    * most specific first. The Claude targets also get the talk-sourced rules,
    * whose supporting pages (CROSS_MODEL_GUIDES) are not listed here.
    */
   guides: GuideId[];
+  /**
+   * For a target outside Claude: the setting that controls how much that
+   * model reasons, named as its maker's page names it. The UI says it is set
+   * in the request to that model, because the app's effort control sets only
+   * the effort of Claude, which does the refining.
+   */
+  ownReasoningSetting?: string;
 }
 
 export const TARGETS: Record<TargetModel, TargetInfo> = {
@@ -1099,6 +1248,15 @@ export const TARGETS: Record<TargetModel, TargetInfo> = {
     label: 'Gemini 4 (Carbon / Neon / Argon / Hydrogen)',
     family: 'gemini',
     guides: ['gemini-prompting', 'gemini-4-start', 'gemini-migrate', 'gemini-4-neon', 'gemini-4-hydrogen', 'best-practices'],
+    // Get started with Gemini 4 › Thinking levels.
+    ownReasoningSetting: 'Gemini 4’s thinking_level',
+  },
+  'gpt-6.3-astra': {
+    label: 'GPT-6.3 Astra',
+    family: 'gpt',
+    guides: ['gpt-6-3-astra', 'best-practices'],
+    // Using GPT-6.3 › Migrating from GPT-6.2 Astra names "reasoning effort" as an API setting.
+    ownReasoningSetting: 'GPT-6.3 Astra’s reasoning effort',
   },
   generic: {
     label: 'Generic',

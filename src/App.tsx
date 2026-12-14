@@ -347,7 +347,7 @@ export default function App() {
                   wraps inside this column instead of pushing the button down. */}
               <div className="flex min-w-0 flex-[1_1_13rem] flex-col gap-3">
                 <TargetSelect value={targetModel} disabled={isGenerating} onChange={handleTargetChange} />
-                <EffortSelect value={effort} disabled={isGenerating} onChange={handleEffortChange} />
+                <EffortSelect value={effort} target={targetModel} disabled={isGenerating} onChange={handleEffortChange} />
                 <span className={`text-xs ${overLimit || referencesOverLimit ? 'text-red-400' : 'text-slate-500'}`}>
                   {overLimit
                     ? `Draft is too long (${inputText.length.toLocaleString()} / ${LIMITS.maxInputChars.toLocaleString()} characters)`
