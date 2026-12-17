@@ -147,10 +147,20 @@ describe('rules per target', () => {
     );
     assert.deepEqual(anthropic.map((rule) => rule.id).sort(), ['fable-exception-in-rule', ...ANTHROPIC_RULES_FOR_ASTRA].sort());
     for (const rule of anthropic) assert.ok(isOutsideScope(rule, 'gpt-6.3-astra'), rule.id);
-    // Every other rule cites OpenAI's guide to this model, and nothing else.
+    // Every other rule cites OpenAI's guide to this model, and nothing else,
+    // except the long-material rule: that guide does not cover the point, so
+    // it cites OpenAI's other prompting pages and its note says so.
+    const OTHER_OPENAI_PAGES = ['astra-long-context'];
     for (const rule of rules.filter((rule) => !anthropic.includes(rule))) {
       assert.equal(rule.scope, 'gpt-6.3-astra', rule.id);
       assert.ok(rule.id.startsWith('astra-'), rule.id);
+      if (OTHER_OPENAI_PAGES.includes(rule.id)) {
+        for (const source of guideSources(rule.sources)) {
+          assert.ok(['openai-prompt-engineering', 'gpt-4-1-prompting'].includes(source.guide), `${rule.id}: ${source.guide}`);
+        }
+        assert.match(rule.note ?? '', /guide to GPT-6\.3 Astra does not speak to long context/);
+        continue;
+      }
       for (const source of guideSources(rule.sources)) assert.equal(source.guide, 'gpt-6-3-astra', rule.id);
       assert.match(sourceUrl(rule.sources[0]!), /^https:\/\/developers\.openai\.com\/api\/docs\/guides\/latest-model\?model=gpt-6\.3-astra#gpt-6\.3-astra-/);
     }
@@ -158,7 +168,42 @@ describe('rules per target', () => {
     assert.ok(!usesTalk('gpt-6.3-astra'));
     assert.ok(!rules.some((rule) => rule.id.startsWith('gemini-')));
     assert.equal(TARGETS['gpt-6.3-astra'].family, 'gpt');
-    assert.deepEqual(TARGETS['gpt-6.3-astra'].guides, ['gpt-6-3-astra', 'best-practices']);
+    assert.deepEqual(TARGETS['gpt-6.3-astra'].guides, [
+      'gpt-6-3-astra',
+      'openai-prompt-engineering',
+      'gpt-4-1-prompting',
+      'best-practices',
+    ]);
+  });
+
+  it('gives each target one long-material rule, in its maker’s placement, clear of the cache rules', () => {
+    const LONG_CONTEXT = ['bp-long-context', 'gemini-long-context', 'astra-long-context'];
+    const expected = (target: (typeof TARGET_MODELS)[number]) =>
+      TARGETS[target].family === 'gemini' ? 'gemini-long-context' : TARGETS[target].family === 'gpt' ? 'astra-long-context' : 'bp-long-context';
+    for (const target of TARGET_MODELS) {
+      assert.deepEqual(ids(target).filter((id) => LONG_CONTEXT.includes(id)), [expected(target)], target);
+    }
+    for (const id of LONG_CONTEXT) {
+      const text = findRule(id)?.instruction ?? '';
+      // Short prompts keep their order, and nothing is made up to fill the slot.
+      assert.match(text, /a prompt with a short snippet keeps its order/, id);
+      assert.match(text, /do not make one up/, id);
+      // Reordering never breaks a cached prefix, and the trade-off is explained.
+      assert.match(text, /material that changes with each request never moves above it/, id);
+      assert.match(text, /say in the analysis/, id);
+    }
+    // Claude and Gemini: role, constraints and format on top, material, the task last after a line back to the material.
+    const claude = findRule('bp-long-context')?.instruction ?? '';
+    assert.match(claude, /At the top, only the role and what holds for the whole task: hard constraints and the output format/);
+    assert.match(claude, /Last, the specific request, opened with a short line that points back to the material/);
+    assert.doesNotMatch(claude, /put that material at the top/);
+    const gemini = findRule('gemini-long-context')?.instruction ?? '';
+    assert.match(gemini, /put that task or question at the very end/);
+    assert.match(gemini, /Based on the information above/);
+    // OpenAI: the key instructions before and after the material; above it when given once.
+    const openai = findRule('astra-long-context')?.instruction ?? '';
+    assert.match(openai, /once before the material and once again after it/);
+    assert.match(openai, /If the instructions appear only once, that copy goes above the material, not below it/);
   });
 
   it('cites every subsection of OpenAI’s prompting section for GPT-6.3 Astra', () => {

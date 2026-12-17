@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildEarlierSessions, buildSystemPrompt, buildUserContent } from './prompt';
+import { CLOSING_REQUEST, buildEarlierSessions, buildSystemBlocks, buildSystemPrompt, buildUserContent } from './prompt';
 import { referenceLength, toReference } from './references';
 
 const RAW = `<analysis>
@@ -79,7 +79,7 @@ Prompt two.
     );
   });
 
-  it('puts the sessions before the images and the new draft', () => {
+  it('puts the sessions before the images and the new draft, and the request last', () => {
     const content = buildUserContent({
       inputText: 'Make it shorter',
       images: [{ mediaType: 'image/png', data: 'iVBORw0KGgo=' }],
@@ -87,16 +87,35 @@ Prompt two.
     });
     assert.deepEqual(
       content.map((block) => block.type),
-      ['text', 'image', 'text'],
+      ['text', 'image', 'text', 'text'],
     );
     assert.ok(content[0]?.type === 'text' && content[0].text.startsWith('<earlier_sessions>'));
     assert.deepEqual(content[2], { type: 'text', text: '<raw_request>\nMake it shorter\n</raw_request>' });
+    assert.deepEqual(content[3], { type: 'text', text: CLOSING_REQUEST });
   });
 
-  it('sends the same user turn as before when nothing is referenced', () => {
-    const expected = [{ type: 'text', text: '<raw_request>\nWrite a haiku\n</raw_request>' }];
+  it('sends only the draft and the closing request when nothing is referenced', () => {
+    const expected = [
+      { type: 'text', text: '<raw_request>\nWrite a haiku\n</raw_request>' },
+      { type: 'text', text: CLOSING_REQUEST },
+    ];
     assert.deepEqual(buildUserContent({ inputText: 'Write a haiku', images: [] }), expected);
     assert.deepEqual(buildUserContent({ inputText: 'Write a haiku', images: [], references: [] }), expected);
+  });
+
+  it('ends a long draft with the request, outside the draft and outside the cached system prompt', () => {
+    // The draft puts its question first and the long material after it; the
+    // app sends it as written, and its own request still comes last.
+    const draft = `Which clause breaks the policy?\n\n${'Clause text. '.repeat(2000)}`;
+    const content = buildUserContent({ inputText: draft, images: [] });
+    const last = content.at(-1);
+    assert.ok(last?.type === 'text' && last.text === CLOSING_REQUEST);
+    assert.match(CLOSING_REQUEST, /^Based on the material above, /);
+    assert.ok(content.some((block) => block.type === 'text' && block.text === `<raw_request>\n${draft.trim()}\n</raw_request>`));
+    assert.ok(!CLOSING_REQUEST.includes('<raw_request>\n'), 'the request names the tag without opening one');
+    // Nothing in the user turn is marked for caching; the system blocks keep their prefix.
+    assert.ok(content.every((block) => !('cache_control' in block)));
+    for (const block of buildSystemBlocks('generic')) assert.ok(!block.text.includes(CLOSING_REQUEST));
   });
 
   it('is explained in the meta-prompt, with the tags the request uses', () => {

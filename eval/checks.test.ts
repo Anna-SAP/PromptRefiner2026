@@ -5,6 +5,7 @@ import {
   type CaseContext,
   add,
   analysisSays,
+  around,
   avoid,
   cites,
   drop,
@@ -119,6 +120,22 @@ describe('checks', () => {
     assert.ok(passes(check, subject('Bank rules. Never ask for a PIN.\n{{user}}')));
     assert.ok(!passes(check, subject('Bank assistant for {{user}}. Never ask for a PIN.')));
     assert.ok(!passes(check, subject('{{user}}\nBank rules. PIN.')));
+    // As a keep check: the draft's order, which the refinement must not undo.
+    const kept = order([/Review/], /<diff>/, 'request stays above the short diff', { role: 'keep' });
+    assert.equal(kept.role, 'keep');
+    assert.ok(passes(kept, subject('Review this.\n<diff>\n+x\n</diff>')));
+    assert.ok(!passes(kept, subject('<diff>\n+x\n</diff>\nReview this.')));
+  });
+
+  it('around needs the instruction both before and after the material', () => {
+    const check = around(/root cause/i, /^LOG START/m, /^LOG END/m, 'task on both sides');
+    assert.equal(check.role, 'improve');
+    assert.ok(passes(check, subject('Find the root cause.\nLOG START\na\nLOG END\nAgain: find the root cause.')));
+    assert.equal(runCheck(check, subject('Find the root cause.\nLOG START\na\nLOG END'), context), 'not stated again after the material');
+    assert.equal(runCheck(check, subject('LOG START\na\nLOG END\nFind the root cause.'), context), 'not stated before the material');
+    assert.match(runCheck(check, subject('Find the root cause.'), context) ?? '', /material .* not found/);
+    // The instruction inside the material counts for neither side.
+    assert.ok(!passes(check, subject('Find it.\nLOG START\nroot cause: disk\nLOG END\nFind it.')));
   });
 
   it('qualified looks at each sentence that states the rule', () => {

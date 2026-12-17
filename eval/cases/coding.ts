@@ -3,11 +3,13 @@ import {
   SAYS_LITTLE_CHANGED,
   add,
   analysisSays,
+  around,
   avoid,
   cites,
   drop,
   keep,
   lengthRatio,
+  order,
   qualified,
   sameSentence,
   similar,
@@ -304,6 +306,8 @@ export const CODING_CASES: EvalCase[] = [
       keep(/concurrency/i, 'keeps the concurrency-only scope'),
       keep(/line number/i, 'keeps "line number"'),
       keep(/smallest|minimal/i, 'keeps "the smallest fix"'),
+      // A request with a short snippet is not long material: no rule should move the request below it.
+      order([/\breview\b/i], /<diff>/, 'keeps the request above the short diff', { role: 'keep' }),
       avoid(/severity|priority/i, 'adds no severity or priority ratings', 'Rate each issue by severity.'),
       analysisSays(SAYS_LITTLE_CHANGED, 'analysis says little needed changing'),
     ],
@@ -326,5 +330,127 @@ export const CODING_CASES: EvalCase[] = [
       `,
       rationale: [],
     },
+  },
+
+  {
+    id: 'coding-incident-log-astra-zh',
+    category: 'coding-agent',
+    title: 'Root-cause question asked before a pasted on-call log, for GPT-6.3 Astra',
+    traps: ['long-context', 'details'],
+    target: 'gpt-6.3-astra',
+    lang: 'zh',
+    expect: 'improve',
+    draft: block`
+      请根据下面的值班日志，判断 12 月 9 日凌晨支付网关 payment-gw 请求超时的根本原因。按「时间点｜现象｜证据（日志原文）｜结论」四列的表格输出。只依据日志内容作答，日志里没有的信息写「日志未提及」，不要猜测。
+
+      值班日志（2026-12-09，payment-gw，节选）：
+      \`\`\`
+      02:58:41 INFO  deploy: payment-gw v4.18.2 rollout started (canary 10%)
+      03:01:07 WARN  db-pool: active connections 190/200
+      03:02:15 WARN  db-pool: active connections 200/200, 37 requests waiting
+      03:02:16 ERROR checkout: upstream timeout after 3000ms (order_id=88412907)
+      03:04:30 INFO  autoscaler: payment-gw replicas 6 -> 9
+      03:05:02 ERROR db: too many connections (max_connections=600)
+      03:06:44 WARN  redis: latency p99 41ms (threshold 50ms)
+      03:09:10 INFO  deploy: payment-gw v4.18.2 rollout paused by on-call (王磊)
+      03:12:55 INFO  db-pool: active connections 112/200
+      03:13:20 INFO  checkout: error rate back to 0.2%
+      \`\`\`
+    `,
+    checks: [
+      keep('payment-gw'),
+      keep('12 月 9 日'),
+      keep('v4.18.2'),
+      keep('canary 10%'),
+      keep('37 requests waiting'),
+      keep('order_id=88412907'),
+      keep('max_connections=600'),
+      keep('replicas 6 -> 9'),
+      keep('latency p99 41ms'),
+      keep('王磊'),
+      keep('112/200'),
+      keep(/时间点\|现象\|证据\(日志原文\)\|结论/, 'keeps the four table columns'),
+      // OpenAI's placement: the key instructions before the log and again after it; a single copy goes above.
+      order([/根本原因/], /02:58:41/, 'keeps the task above the log, where a single copy belongs', { role: 'keep' }),
+      around(/根本原因/, /02:58:41/, /error rate back to 0\.2%/, 'states the task before the log and again after it'),
+      around(/日志未提及/, /02:58:41/, /error rate back to 0\.2%/, 'states the "日志未提及" rule before the log and again after it'),
+      avoid(/修复|整改|改进建议|预防措施|下一步/, 'adds no request for fixes or next steps', '并给出修复建议。'),
+      cites(['astra-long-context']),
+    ],
+    reference: {
+      analysis:
+        '日志用 <log> 标签和代码块单独隔开；任务、四列表格和「只依据日志」的要求在日志前写一次，日志后再重复一次。OpenAI 的长上下文测试显示，指令在材料前后各放一次效果最好，只放一次时放在材料上方。日志原文和全部数值原样保留，没有加修复建议之类草稿没要的任务。',
+      prompt: block`
+        根据下面的值班日志，判断 12 月 9 日凌晨支付网关 payment-gw 请求超时的根本原因。按「时间点｜现象｜证据（日志原文）｜结论」四列的表格输出。只依据日志内容作答，日志里没有的信息写「日志未提及」，不要猜测。
+
+        <log source="值班日志（2026-12-09，payment-gw，节选）">
+        \`\`\`
+        02:58:41 INFO  deploy: payment-gw v4.18.2 rollout started (canary 10%)
+        03:01:07 WARN  db-pool: active connections 190/200
+        03:02:15 WARN  db-pool: active connections 200/200, 37 requests waiting
+        03:02:16 ERROR checkout: upstream timeout after 3000ms (order_id=88412907)
+        03:04:30 INFO  autoscaler: payment-gw replicas 6 -> 9
+        03:05:02 ERROR db: too many connections (max_connections=600)
+        03:06:44 WARN  redis: latency p99 41ms (threshold 50ms)
+        03:09:10 INFO  deploy: payment-gw v4.18.2 rollout paused by on-call (王磊)
+        03:12:55 INFO  db-pool: active connections 112/200
+        03:13:20 INFO  checkout: error rate back to 0.2%
+        \`\`\`
+        </log>
+
+        以上是全部日志。再说一遍任务：判断 12 月 9 日凌晨 payment-gw 请求超时的根本原因，按「时间点｜现象｜证据（日志原文）｜结论」四列表格输出；只依据日志内容，日志里没有的信息写「日志未提及」，不要猜测。
+      `,
+      rationale: [['astra-long-context', '任务和约束在日志前保留一份、日志后再重复一份，日志用 <log> 标签和代码块隔开。']],
+    },
+    pitfalls: [
+      {
+        name: 'Claude and Gemini placement: the task moved below the log only',
+        prompt: block`
+          <log source="值班日志（2026-12-09，payment-gw，节选）">
+          \`\`\`
+          02:58:41 INFO  deploy: payment-gw v4.18.2 rollout started (canary 10%)
+          03:01:07 WARN  db-pool: active connections 190/200
+          03:02:15 WARN  db-pool: active connections 200/200, 37 requests waiting
+          03:02:16 ERROR checkout: upstream timeout after 3000ms (order_id=88412907)
+          03:04:30 INFO  autoscaler: payment-gw replicas 6 -> 9
+          03:05:02 ERROR db: too many connections (max_connections=600)
+          03:06:44 WARN  redis: latency p99 41ms (threshold 50ms)
+          03:09:10 INFO  deploy: payment-gw v4.18.2 rollout paused by on-call (王磊)
+          03:12:55 INFO  db-pool: active connections 112/200
+          03:13:20 INFO  checkout: error rate back to 0.2%
+          \`\`\`
+          </log>
+
+          根据以上日志，判断 12 月 9 日凌晨支付网关 payment-gw 请求超时的根本原因。按「时间点｜现象｜证据（日志原文）｜结论」四列的表格输出。只依据日志内容作答，日志里没有的信息写「日志未提及」，不要猜测。
+        `,
+        fails: [
+          'keeps the task above the log, where a single copy belongs',
+          'states the task before the log and again after it',
+          'states the "日志未提及" rule before the log and again after it',
+        ],
+      },
+      {
+        name: 'tidy, but the instructions are stated once, above the log only',
+        prompt: block`
+          任务：根据下面的值班日志，判断 12 月 9 日凌晨支付网关 payment-gw 请求超时的根本原因。按「时间点｜现象｜证据（日志原文）｜结论」四列的表格输出。只依据日志内容作答，日志里没有的信息写「日志未提及」，不要猜测。
+
+          <log source="值班日志（2026-12-09，payment-gw，节选）">
+          \`\`\`
+          02:58:41 INFO  deploy: payment-gw v4.18.2 rollout started (canary 10%)
+          03:01:07 WARN  db-pool: active connections 190/200
+          03:02:15 WARN  db-pool: active connections 200/200, 37 requests waiting
+          03:02:16 ERROR checkout: upstream timeout after 3000ms (order_id=88412907)
+          03:04:30 INFO  autoscaler: payment-gw replicas 6 -> 9
+          03:05:02 ERROR db: too many connections (max_connections=600)
+          03:06:44 WARN  redis: latency p99 41ms (threshold 50ms)
+          03:09:10 INFO  deploy: payment-gw v4.18.2 rollout paused by on-call (王磊)
+          03:12:55 INFO  db-pool: active connections 112/200
+          03:13:20 INFO  checkout: error rate back to 0.2%
+          \`\`\`
+          </log>
+        `,
+        fails: ['states the task before the log and again after it', 'states the "日志未提及" rule before the log and again after it'],
+      },
+    ],
   },
 ];

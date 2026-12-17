@@ -1,6 +1,6 @@
 import type { ParsedRationale } from '../shared/parseRationale';
 import { REFINER_EDIT_RULE, findRule } from '../shared/rules';
-import { allChecks, caseContext, evaluate, globalChecks, promptBefore, runCheck } from './checks';
+import { allChecks, caseContext, evaluate, globalChecks, materialSpan, promptBefore, runCheck } from './checks';
 import { parseAnswer, referenceAnswer, renderAnswer } from './output';
 import { detectLanguage, globalPattern, mentionsNumber, normalize, sentences } from './text';
 import type { Check, EvalCase, Subject } from './types';
@@ -58,6 +58,8 @@ function patternsOf(check: Check): RegExp[] {
       return check.patterns;
     case 'order':
       return [...check.first, check.then];
+    case 'around':
+      return [check.pattern, check.start, check.end];
     case 'qualified':
       return [check.pattern, check.qualifier];
     default:
@@ -160,6 +162,14 @@ function mutations(evalCase: EvalCase, reference: Subject): Mutation[] {
       case 'order': {
         const later = check.then.exec(prompt)?.[0];
         if (later) push(`move "${later}" to the top`, check, withPrompt(`${later}\n${prompt}`));
+        break;
+      }
+      case 'around': {
+        const span = materialSpan(prompt, check.start, check.end);
+        if (!span) break; // the reference itself fails the check, which step 3 reports
+        const strip = (text: string) => text.replace(globalPattern(check.pattern), '');
+        push('state it only before the material', check, withPrompt(prompt.slice(0, span.to) + strip(prompt.slice(span.to))));
+        push('state it only after the material', check, withPrompt(strip(prompt.slice(0, span.from)) + prompt.slice(span.from)));
         break;
       }
       case 'qualified':

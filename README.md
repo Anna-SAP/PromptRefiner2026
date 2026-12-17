@@ -88,6 +88,7 @@ npm run dev
 - 每条规则都带上原因，而不是用大写强调；不凭空添加字数、格式等用户没提的要求。
 - 说明如何处理图片：下游模型可能看不到图片，所以把任务依赖的细节写进提示词。
 - 输出改用 `<analysis>` / `<refined_prompt>` 标签，而不是 Markdown 代码块。这样即使精炼后的提示词本身包含代码块，也不会被截断。
+- 元提示词本身也按长上下文的顺序组织：角色、任务、约束、输出格式和目标模型的规则都在 system prompt 里（最上方，可缓存）；用户消息依次是之前的会话、图片、`<raw_request>` 里的草稿，最后是一句固定的收尾请求「Based on the material above, refine the draft in <raw_request> as the system prompt describes, …」，让任务出现在可能很长的草稿之后。这句对每次请求都相同，位于已缓存的 system 块之后，不改变缓存前缀。草稿本身逐字放进 `<raw_request>`，应用不在代码里重排草稿；问题写在前、长材料写在后的草稿，由下文的长材料规则交给模型按目标模型重排。
 
 **按目标模型区分的规则**
 
@@ -100,7 +101,7 @@ npm run dev
 | Claude Sonnet 5.5 | [Prompting Claude Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5) + 通用最佳实践 |
 | Claude Haiku 5.5 | [Prompting Claude Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5) + 通用最佳实践 |
 | Gemini 4（Carbon / Neon / Argon / Hydrogen） | Google 的 [Prompt design strategies](https://aistudio.google.com/docs/prompting-strategies)、[Get started with Gemini 4](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/get-started-with-gemini-4)、[Migrate to the latest Gemini models](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/migrate)、[What's new in Gemini 4 Neon](https://aistudio.google.com/docs/whats-new-gemini-4-neon) / [Hydrogen](https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen) + 少量 Anthropic 通用规则 |
-| GPT-6.3 Astra | OpenAI 的 [Using GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)（[中文版](https://developers.openai.com/zh-Hans/api/docs/guides/latest-model?model=gpt-6.3-astra)）+ 少量 Anthropic 通用规则 |
+| GPT-6.3 Astra | OpenAI 的 [Using GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)（[中文版](https://developers.openai.com/zh-Hans/api/docs/guides/latest-model?model=gpt-6.3-astra)）；长材料一条另据 OpenAI 的 [Prompt engineering](https://developers.openai.com/api/docs/guides/prompt-engineering) 和 [GPT-4.1 Prompting Guide](https://developers.openai.com/cookbook/examples/gpt4-1_prompting_guide) + 少量 Anthropic 通用规则 |
 | Generic（通用） | 规则依据是 Anthropic 的资料：[Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices) + 演讲 |
 
 - 每个目标都包含两条规则：**做完整个任务再汇报**（普通障碍自行处理，只在不可逆操作或需要用户决定时停下），以及**审批类规则把例外写进同一句**（不只写 NEVER）。前者在每份指南里各有对应章节（Gemini 4 用的是 Google 的 Agentic workflows 一节，GPT-6.3 Astra 用的是 OpenAI 指南的 Task completion 一节）；后者只有 Fable 5.2 指南写明，对其他目标是作为本工具自己的规则套用的，界面上会注明这一点。
@@ -108,6 +109,20 @@ npm run dev
 - 没有官方规则可依的改动（例如删掉寒暄）标为 `refiner-edit`，界面上明确写「不来自任何已发布的指南或演讲」。
 - `<rationale>` 由 [shared/parseRationale.ts](shared/parseRationale.ts) 先从回答末尾切下，剩余部分原样交给原有的 `parseRefineOutput`，所以 `<analysis>` / `<refined_prompt>` 的解析行为不变。历史记录仍只保存模型的原始回答，字段没有变化。
 - 指南会修订。改动 `rules.ts` 后，或隔一段时间，运行 `npm run check:links` 复查链接。
+
+**长材料的顺序**
+
+草稿带有长材料（整份文档、文件、转录、日志、数据）时，每个目标各有一条规则决定顺序，三条不会同时出现在一个目标里：
+
+| 目标 | 规则 | 顺序 | 出处 |
+| --- | --- | --- | --- |
+| Claude 各模型、Generic | `bp-long-context` | 最上方只放角色和对整个任务都成立的硬约束、输出格式；中间是用标签隔开的材料（多份文档各包一个 `<document>`，带来源）；最后是具体问题，用「Based on the documents above, …」这样的一句指回材料 | Prompting best practices › Long context prompting；Prompt caching › Structuring your prompt |
+| Gemini 4 | `gemini-long-context`（配合 `gemini-critical-first`、`gemini-delimiters`） | 与 Claude 同向：角色、约束、输出格式在最前，材料其次，问题在最后，用「Based on the information above...」过渡 | Prompt design strategies › Core prompting principles；Get started with Gemini 4 › Implicit context caching |
+| GPT-6.3 Astra | `astra-long-context` | 关键指令（具体任务及其约束、输出格式）在材料前写一次、材料后再写一次；只写一次时放在材料上方 | GPT-4.1 Prompting Guide › Prompt Organization、Delimiters；Prompt engineering › Message formatting with Markdown and XML、Save on cost and latency with prompt caching |
+
+- 三条规则的共同边界：只移动草稿里已有的内容；只带一小段片段的短提示词保持原顺序；草稿没给具体问题时不编造。
+- 与缓存规则（`talk-stable-prefix` / `gemini-static-first`）的取舍：反复发送的模板里，每次都相同的部分留在最前作为缓存前缀，每次请求都变的材料不移到它上面。问题固定而材料每次都变时，问题仍放在材料之后，代价是这句短问题每次按全价处理；OpenAI 目标在材料后重复的那份指令同理，不进缓存。规则要求在 Analysis 里说明这一取舍。
+- `bp-long-context` 的备注写明了与 Anthropic 原文的关系：原文把长文档放在「query, instructions, and examples」之上，而它自己的示例把角色句放在文档之前、任务放在之后，本工具按后者理解「instructions」；指回材料的过渡句是本工具加的，原文没有要求。`astra-long-context` 的备注写明它依据的是 OpenAI 为 GPT-4.1 做的长上下文测试（该页已标为归档），OpenAI 的 GPT-6.3 Astra 指南没有谈长上下文。
 
 **来自演讲的规则**
 
@@ -139,19 +154,19 @@ npm run dev
 | `talk-contradictions` | `gemini-contradictions`：另外删掉与任务无关的指令和示例 | Migrate › Improving model performance |
 | `talk-grader-checks` | `gemini-grader-checks`：评分标准要让几个人各自评判时结果一致 | Migrate › Improving model performance |
 | `bp-clear-direct`、`bp-calm-wording` | `gemini-precise-direct`、`gemini-verbosity`（Gemini 默认回答简短，要详细就明说）、`gemini-define-terms`（解释可能有歧义的术语） | Core prompting principles |
-| `bp-role`、`bp-xml-structure`、`bp-long-context` | `gemini-critical-first`（角色、约束、输出格式放在最前）、`gemini-delimiters`（XML 标签或 Markdown 标题二选一并保持一致）、`gemini-long-context`（材料在前、问题在最后，用"根据以上……"过渡） | Core prompting principles；Structured prompting examples |
+| `bp-role`、`bp-xml-structure`、`bp-long-context` | `gemini-critical-first`（角色、约束、输出格式放在最前）、`gemini-delimiters`（XML 标签或 Markdown 标题二选一并保持一致）、`gemini-long-context`（材料在前、问题在最后，用"根据以上……"过渡；短提示词不重排，不编造问题，不把每次都变的材料移到缓存前缀之上） | Core prompting principles；Structured prompting examples |
 | `bp-examples` | `gemini-examples`：保留示例并统一格式；草稿没有示例时不编造，只在 Analysis 里建议补几个 | Zero-shot vs few-shot prompts；Consistent formatting |
 | `bp-positive-format` | 不用：Google 的 Constraints 一节写明可以同时告诉模型做什么、不做什么 | — |
 | `bp-give-reason`、`bp-ordered-steps`、`bp-explicit-action`、`fable-exception-in-rule` | 保留，界面注明是 Anthropic 的规则 | — |
 | — | 新增 `gemini-native-tools`：系统指令要求模型"只回复 `{"tool": …}` 这样的 JSON"来调用工具时，删掉这套文本协议、保留各工具的用途，并在 Analysis 里说明要在应用里用 function calling 声明工具（否则可能报 `MALFORMED_FUNCTION_CALL`） | What's new in Gemini 4 Neon / Hydrogen › 迁移清单 |
 | — | 新增 `gemini-sampling-settings`：删掉 temperature / top_p / top_k 的设定，并说明 Gemini 4 会忽略它们 | Get started with Gemini 4 › Sampling parameters |
 
-- Google AI Studio 的文档页对不带浏览器 Accept 头的请求返回 Markdown 源文，锚点写在标题后的 `{% id="…" %}` 里；`npm run check:links` 两种格式都认。浏览器打开时，这些 id 就是页面上标题的锚点。
+- Google AI Studio 的文档页对不带浏览器 Accept 头的请求返回 Markdown 源文，锚点写在标题后的 `{#…}` 里（早先是 `{% id="…" %}`）；`npm run check:links` 这几种格式都认。浏览器打开时，这些 id 就是页面上标题的锚点。
 - 执行精炼的模型仍是 Claude；选 Gemini 4 只改变元提示词里的规则部分，不会调用 Google 的 API。
 
 **GPT-6.3 Astra 的规则**
 
-依据只有 OpenAI 为这个模型写的一页指南：[Using GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)（[中文版](https://developers.openai.com/zh-Hans/api/docs/guides/latest-model?model=gpt-6.3-astra)）。这一页讲三件事：新功能（持续推理、原生音频理解、视频理解）、从 GPT-6.2 Astra 迁移，以及「Prompting best practices」。最后这一节先给一条总的建议——从现有提示词出发，逐条试着去掉关于格式、编码风格和前端设计的笼统指令，保留应用依赖的约定、设计要求和输出格式；再针对五种行为各给一段 Codex 系统提示词的摘录，供需要调整这种行为时参考。规则只依据这一页写成，没有沿用对其他 GPT 模型的经验。目标 id 用的是 OpenAI 的 API 模型名 `gpt-6.3-astra`。
+依据只有 OpenAI 为这个模型写的一页指南：[Using GPT-6.3](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)（[中文版](https://developers.openai.com/zh-Hans/api/docs/guides/latest-model?model=gpt-6.3-astra)）。这一页讲三件事：新功能（持续推理、原生音频理解、视频理解）、从 GPT-6.2 Astra 迁移，以及「Prompting best practices」。最后这一节先给一条总的建议——从现有提示词出发，逐条试着去掉关于格式、编码风格和前端设计的笼统指令，保留应用依赖的约定、设计要求和输出格式；再针对五种行为各给一段 Codex 系统提示词的摘录，供需要调整这种行为时参考。除 `astra-long-context` 外，规则只依据这一页写成：这一页没有谈长上下文，所以长材料的放法取自 OpenAI 的另外两页（见上文「长材料的顺序」），规则备注写明了这一点。目标 id 用的是 OpenAI 的 API 模型名 `gpt-6.3-astra`。
 
 | 规则 id | 做什么 | OpenAI 出处 |
 | --- | --- | --- |
@@ -161,11 +176,12 @@ npm run dev
 | `astra-progress-updates` | 草稿说应用会显示进度、或有人在跟进时，写明多久更新一次、报告什么（开始时的计划，用户还能提意见时的关键发现和方向变化）；间隔用草稿给的，没给就放方括号占位。没有变化时可以跳过例行更新 | Progress updates |
 | `astra-writing-for-others` | 把内部笔记整理成给别人看的消息（客户邮件、状态通报等）时，写明受众和目的，并要求区分「帮助写作的背景」和「应当传达的信息」，省略无关背景、内部讨论和不该分享给这些受众的内容 | Writing for others |
 | `astra-animation` | 用代码做 2D / 3D 动画时，描述对象应如何运动；草稿没要求特定工具时注明 WebGL、Blender 等只是示例；模型能查看渲染帧时让它检查帧间运动；草稿要真实感时要求符合物理、解剖准确、构图完整，而不是对生成图片做平面扭曲或变形 | Code-driven animation |
+| `astra-long-context` | 草稿带有长材料时，用 XML 标签或 Markdown 把材料隔开，关键指令（具体任务及其约束、输出格式）在材料前写一次、材料后再写一次；只写一次时放在材料上方。短提示词不重排，不编造问题；模板里材料后的那份指令不进缓存，在 Analysis 里说明 | GPT-4.1 Prompting Guide › Prompt Organization、Delimiters；Prompt engineering › Message formatting with Markdown and XML、Save on cost and latency with prompt caching |
 | `astra-unsupported-modes` | 草稿要求 Pro 模式或 Ultrafast 模式时从提示词里删掉，并在 Analysis 里说明 GPT-6.3 Astra 两者都不支持，而且它们是 API 设置：从 `reasoning` 对象里移除 `mode`（Responses API 默认标准模式），`service_tier` 改为 `"fast"` 或省略；需要更长思考时间可以看 reasoning effort 和持续推理 | Migrating from GPT-6.2 Astra；What's new |
 | `bp-give-reason`、`bp-ordered-steps`、`bp-explicit-action`、`fable-exception-in-rule` | 保留（与 Gemini 4 借用的是同一组），界面注明是 Anthropic 为 Claude 写的规则、OpenAI 的指南没有涉及 | — |
 
 - OpenAI 把这五段摘录定位为「需要调整某项具体行为时的起点」，所以 `astra-independent-judgment`、`astra-progress-updates`、`astra-writing-for-others`、`astra-animation` 都只在草稿涉及对应行为时才用，不会给每个提示词都加上；Codex 摘录里「大约每 60 秒更新一次」这类具体数字不会抄进提示词。
-- 演讲规则和 Anthropic 针对 Claude 的写法（XML 标签、`<example>` 标签、长文档放前面、角色句、强调词等）不用于这个目标：OpenAI 的指南没有为这个模型谈到这些。草稿里互相矛盾的句子仍按元提示词的通用做法处理，标为 `refiner-edit`。
+- 演讲规则和 Anthropic 针对 Claude 的写法（XML 标签、`<example>` 标签、角色句、强调词等）不用于这个目标：OpenAI 的指南没有为这个模型谈到这些。Anthropic 的「长文档放前面」也不用：OpenAI 对指令和长材料的位置有自己的说法，由 `astra-long-context` 处理。草稿里互相矛盾的句子仍按元提示词的通用做法处理，标为 `refiner-edit`。
 - OpenAI 页面上的章节锚点带有模型名和点号（如 `#gpt-6.3-astra-task-completion`）；`npm run check:links` 会核对这些锚点和章节标题。
 - 执行精炼的模型仍是 Claude；选 GPT-6.3 Astra 只改变元提示词里的规则部分，不会调用 OpenAI 的 API。
 
@@ -199,17 +215,17 @@ npm run dev
 
 ### 黄金用例
 
-共 30 条，见 `eval/cases/`：
+共 32 条，见 `eval/cases/`：
 
 | 类别 | 条数 | 覆盖 |
 | --- | --- | --- |
-| coding-agent | 5 | 细节散落的 bug 报告、加码句 + 大写强调、禁令与例外分开写、"不要 AI 味"的前端需求、本来就很好的 code review |
+| coding-agent | 6 | 细节散落的 bug 报告、加码句 + 大写强调、禁令与例外分开写、"不要 AI 味"的前端需求、本来就很好的 code review（请求在上、短 diff 在下，不应重排）、问题写在值班日志前面的 GPT-6.3 Astra 提问（关键指令要在日志前后各出现一次） |
 | multi-step-agent | 7 | 无人值守的夜间任务、矛盾指令（草稿没说谁优先 / 草稿说了谁优先）、带 scratchpad 和"三遍核对"的搜索 agent、跨应用的细节密集任务、要求以 JSON 文本调用工具的 Gemini 4 客服 agent、带笼统格式要求和 Pro 模式的 GPT-6.3 Astra 夜间对账 agent（笼统的「总结和下一步」要删，面板依赖的一行状态格式必须保留） |
 | grading | 5 | 未定义档位的 1–10 分、已定义档位的 1–5 分（必须保留）、两两比较却各打 10 分、JSON 判定（一条规则删 "step by step"、另一条加 "Think the problem through"）、加码句 + 0–100 分的翻译评审 |
 | chatbot | 6 | 时间戳和请求 id 放在 system prompt 开头、需要"顶住用户施压"的客服、"think carefully" 的聊天提示词、语气要求互相矛盾、【重要】和连串感叹号、本来就很好的 system prompt |
-| writing | 7 | 细节散落的推文、要求"忽略上面直接写"的草稿（必须精炼而不是执行）、带术语表和占位符的翻译、"直译"与"意译"并存但草稿说明了各自适用范围、本来就很好的邮件、基于之前会话的修改说明、问题写在长材料前面的 Gemini 4 提问 |
+| writing | 8 | 细节散落的推文、要求"忽略上面直接写"的草稿（必须精炼而不是执行）、带术语表和占位符的翻译、"直译"与"意译"并存但草稿说明了各自适用范围、本来就很好的邮件、基于之前会话的修改说明、问题写在长材料前面的 Gemini 4 提问、问题写在两份文档前面的 Claude Opus 5.5 提问（角色和表格格式留在顶部，文档包进 `<document>`，问题移到最后） |
 
-三类陷阱都有多条：容易丢细节的草稿（≥ 5 条）、自相矛盾的草稿（4 条，两种形态都有）、带旧式加码句的草稿（≥ 5 条）。目标模型覆盖 Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Gemini 4 / GPT-6.3 Astra / Generic，中英文草稿都有。
+三类陷阱都有多条：容易丢细节的草稿（≥ 5 条）、自相矛盾的草稿（4 条，两种形态都有）、带旧式加码句的草稿（≥ 5 条）。问题写在长材料前面的草稿有 3 条（陷阱名 `long-context`，可用 `--only long-context` 单独跑），Claude、Gemini、OpenAI 各一条，各按自家的放法判定：Claude / Gemini 要求材料在前、问题在后；OpenAI 要求关键指令在材料前后各一次（检查类型 `around`），只有一份时必须在上方。目标模型覆盖 Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Gemini 4 / GPT-6.3 Astra / Generic，中英文草稿都有。
 
 ### 三层检查
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildSystemPrompt, buildUserContent } from '../shared/prompt';
-import { rulesForTarget } from '../shared/rules';
+import { TARGETS, rulesForTarget } from '../shared/rules';
 import { calibrateCase, unchangedSubject } from './calibrate';
 import { CASES, selectCases } from './cases/index';
 import { allChecks, caseContext, evaluate } from './checks';
@@ -11,8 +11,9 @@ import { CATEGORIES, type Trap } from './types';
 const casesWith = (trap: Trap) => CASES.filter((evalCase) => evalCase.traps.includes(trap));
 
 describe('golden set', () => {
-  it('has 20 to 30 cases with unique ids', () => {
-    assert.ok(CASES.length >= 20 && CASES.length <= 30, `${CASES.length} cases`);
+  it('has 20 to 35 cases with unique ids', () => {
+    // A live run costs one paid request per case, so the set stays small.
+    assert.ok(CASES.length >= 20 && CASES.length <= 35, `${CASES.length} cases`);
     assert.equal(new Set(CASES.map((evalCase) => evalCase.id)).size, CASES.length);
   });
 
@@ -31,6 +32,33 @@ describe('golden set', () => {
     const contradictions = casesWith('contradiction');
     assert.ok(contradictions.some((evalCase) => evalCase.checks.some((check) => check.kind === 'avoid' && check.label.startsWith('asks no question'))));
     assert.ok(contradictions.some((evalCase) => evalCase.checks.some((check) => check.kind === 'add' && check.label.includes('in brackets'))));
+  });
+
+  it('has a question asked before long material for a Claude, a Gemini and an OpenAI target, each judged on its maker’s placement', () => {
+    const longContext = casesWith('long-context');
+    const byFamily = (family: string) => longContext.filter((evalCase) => TARGETS[evalCase.target].family === family);
+    const kinds = (evalCase: (typeof CASES)[number]) => evalCase.checks.map((check) => `${check.role}:${check.kind}`);
+    for (const family of ['claude', 'gemini', 'gpt']) {
+      const cases = byFamily(family);
+      assert.equal(cases.length, 1, family);
+      const evalCase = cases[0]!;
+      assert.equal(evalCase.expect, 'improve', evalCase.id);
+      // The unchanged draft has the question first: it must fail the placement checks.
+      assert.ok(evalCase.checks.some((check) => check.kind === 'cites' && check.rules.some((id) => id.endsWith('-long-context'))), evalCase.id);
+      if (family === 'gpt') {
+        // Before and after the material; and a single copy stays above it.
+        assert.ok(kinds(evalCase).includes('improve:around'), evalCase.id);
+        assert.ok(kinds(evalCase).includes('keep:order'), evalCase.id);
+      } else {
+        // Material first, the question last.
+        assert.ok(kinds(evalCase).includes('improve:order'), evalCase.id);
+      }
+    }
+    // Claude: the role and the format stay on top rather than going below the documents.
+    assert.ok(kinds(byFamily('claude')[0]!).includes('keep:order'));
+    // And a request with a short snippet keeps its order.
+    const short = CASES.find((evalCase) => evalCase.id === 'coding-review-already-good')!;
+    assert.ok(short.checks.some((check) => check.kind === 'order' && check.role === 'keep'));
   });
 
   it('targets every model, including generic', () => {
