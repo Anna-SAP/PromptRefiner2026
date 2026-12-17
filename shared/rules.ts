@@ -13,7 +13,8 @@ import type { TargetModel } from './protocol';
  *   Gemini API docs in Google AI Studio, or the Gemini Enterprise Agent
  *   Platform docs on Google Cloud), cited by section heading and anchor;
  * - for the GPT-6.3 Astra target, OpenAI's guide to that model, cited by
- *   section heading and anchor.
+ *   section heading and anchor; for long material, which that guide does not
+ *   cover, OpenAI's Prompt engineering guide and GPT-4.1 Prompting Guide.
  *
  * The model that does the refinement is given the rules for the chosen target
  * and cites them by id in its <rationale> block; the app then looks the id up
@@ -39,7 +40,9 @@ export type GuideId =
   | 'gemini-migrate'
   | 'gemini-4-neon'
   | 'gemini-4-hydrogen'
-  | 'gpt-6-3-astra';
+  | 'gpt-6-3-astra'
+  | 'openai-prompt-engineering'
+  | 'gpt-4-1-prompting';
 
 /** Who wrote a documentation page. */
 export type Publisher = 'Anthropic' | 'Google' | 'OpenAI';
@@ -52,12 +55,14 @@ export const GEMINI_API_DOCS = 'https://aistudio.google.com/docs';
 export const GEMINI_CLOUD_DOCS = 'https://docs.cloud.google.com/gemini-enterprise-agent-platform/models';
 /** OpenAI's API documentation. */
 export const OPENAI_DOCS = 'https://developers.openai.com/api/docs';
+/** OpenAI's Cookbook, on the same site as its API documentation. */
+export const OPENAI_COOKBOOK = 'https://developers.openai.com/cookbook';
 
 /** Where each publisher's pages live. A guide's URL starts with one of its publisher's roots. */
 export const DOCS_ROOTS: Record<Publisher, readonly string[]> = {
   Anthropic: [DOCS_ROOT],
   Google: [GEMINI_API_DOCS, GEMINI_CLOUD_DOCS],
-  OpenAI: [OPENAI_DOCS],
+  OpenAI: [OPENAI_DOCS, OPENAI_COOKBOOK],
 };
 
 export interface Guide {
@@ -121,6 +126,20 @@ export const GUIDES: Record<GuideId, Guide> = {
   'gpt-6-3-astra': {
     title: 'Using GPT-6.3',
     url: `${OPENAI_DOCS}/guides/latest-model?model=gpt-6.3-astra`,
+    publisher: 'OpenAI',
+  },
+  // OpenAI's pages behind the one GPT-6.3 Astra rule its guide to that model
+  // does not cover: where instructions go around long material. The general
+  // guide names GPT-6.3 and orders a prompt instructions first, context last;
+  // the GPT-4.1 guide (marked as archived) gives the before-and-after placement.
+  'openai-prompt-engineering': {
+    title: 'Prompt engineering',
+    url: `${OPENAI_DOCS}/guides/prompt-engineering`,
+    publisher: 'OpenAI',
+  },
+  'gpt-4-1-prompting': {
+    title: 'GPT-4.1 Prompting Guide',
+    url: `${OPENAI_COOKBOOK}/examples/gpt4-1_prompting_guide`,
     publisher: 'OpenAI',
   },
 };
@@ -286,12 +305,16 @@ const RULES: PromptRule[] = [
   },
   {
     id: 'bp-long-context',
-    title: 'Long material first, request last',
+    title: 'Long material above the request, request last',
     instruction:
-      'When the prompt carries long documents or data, put that material at the top and the request after it. Wrap each of several documents in <document> tags with its source.',
-    sources: [bp('Long context prompting', 'long-context-prompting')],
+      'When the prompt carries long material, such as whole documents, files, transcripts, logs or data sets rather than a short snippet, order it in three parts. At the top, only the role and what holds for the whole task: hard constraints and the output format. Then the material, set apart in tags, with each of several documents in <document> tags with its source. Last, the specific request, opened with a short line that points back to the material, such as "Based on the documents above, …". Move only what the draft has: a prompt with a short snippet keeps its order, and if the draft gives no specific request, do not make one up. In a prompt template sent with many requests, the part that is the same every time stays first, where the cache reuses it, and material that changes with each request never moves above it. If the request is fixed and the material changes, the request still goes last; say in the analysis that the cached prefix is kept and only the short request after the material is processed at the full rate each time.',
+    sources: [
+      bp('Long context prompting', 'long-context-prompting'),
+      { guide: 'prompt-caching', section: 'Structuring your prompt', anchor: 'structuring-your-prompt' },
+    ],
     scope: 'all',
     appliesTo: ALL_MODELS,
+    note: 'The guide puts long documents above "your query, instructions, and examples" and reports that a query at the end can improve responses by up to 30 percent. Its own examples keep a role line above the documents and the task after them, which is how this rule reads "instructions": those for the specific request. The line that points back to the material is Prompt Refiner\'s addition; the guide does not ask for one. The guide writes for inputs of about 20,000 tokens or more. How a cached template is ordered is Prompt Refiner\'s way of reconciling this rule with the prompt-caching guide.',
   },
   {
     id: 'bp-role',
@@ -915,11 +938,14 @@ const RULES: PromptRule[] = [
     id: 'gemini-long-context',
     title: 'Long material first, question at the very end',
     instruction:
-      'When the prompt carries long material (documents, code, data), supply all of it before the specific task or question, put that task or question at the very end, and bridge to it with a transition such as "Based on the information above...". The role, constraints and output format stay at the top.',
-    sources: [gemini('Core prompting principles', 'core-prompting-principles')],
+      'When the prompt carries long material (documents, code, data), supply all of it before the specific task or question, put that task or question at the very end, and bridge to it with a transition such as "Based on the information above...". The role, constraints and output format stay at the top. Move only what the draft has: a prompt with a short snippet keeps its order, and if the draft gives no specific task or question, do not make one up. In a prompt template sent with many requests, the part that is the same every time stays first, where the cache reuses it, and material that changes with each request never moves above it. If the question is fixed and the material changes, the question still goes last; say in the analysis that the cached prefix is kept and only the short question after the material is billed at the full rate each time.',
+    sources: [
+      gemini('Core prompting principles', 'core-prompting-principles'),
+      gemini4('Implicit context caching', 'context-caching'),
+    ],
     scope: 'gemini-4',
     appliesTo: GEMINI_3_MODELS,
-    note: GEMINI_3_NOTE,
+    note: `${GEMINI_3_NOTE} How a cached template is ordered is Prompt Refiner's way of reconciling this rule with Google's page on implicit caching.`,
   },
   {
     id: 'gemini-examples',
@@ -1012,6 +1038,31 @@ const RULES: PromptRule[] = [
     appliesTo: ASTRA,
     note: 'In the Agents API the tier has to change in the same request as the model, or the update fails: a saved agent takes `service_tier` "fast" or "auto" alongside `model`, an existing session `agent.service_tier` "fast" or null alongside `agent.model`.',
   },
+  // OpenAI's guide to GPT-6.3 Astra says nothing about long material, so this
+  // rule rests on OpenAI's other prompting pages; see the note.
+  {
+    id: 'astra-long-context',
+    title: 'Long material: key instructions before it and again after it',
+    instruction:
+      'When the prompt carries long material, such as whole documents, files, transcripts, logs or data sets rather than a short snippet, set the material apart with delimiters (XML tags such as <doc id="1" title="…"> for several documents, or a Markdown heading or code block) and state the key instructions twice: the specific task or question, with the constraints and output format it must meet, once before the material and once again after it. The copy after it may be shorter, but it keeps the same task and constraints. If the instructions appear only once, that copy goes above the material, not below it. The role and the general rules stay at the top. Move only what the draft has: a prompt with a short snippet keeps its order, and if the draft gives no specific task or question, do not make one up. In a prompt template sent with many requests, the copy above the material belongs to the part that is the same every time, where the cache reuses it, and material that changes with each request never moves above it; say in the analysis that the copy after the material is not cached and costs its tokens on every request.',
+    sources: [
+      { guide: 'gpt-4-1-prompting', section: 'Prompt Organization', anchor: 'prompt-organization' },
+      { guide: 'gpt-4-1-prompting', section: 'Delimiters', anchor: 'delimiters' },
+      {
+        guide: 'openai-prompt-engineering',
+        section: 'Message formatting with Markdown and XML',
+        anchor: 'message-formatting-with-markdown-and-xml',
+      },
+      {
+        guide: 'openai-prompt-engineering',
+        section: 'Save on cost and latency with prompt caching',
+        anchor: 'save-on-cost-and-latency-with-prompt-caching',
+      },
+    ],
+    scope: 'gpt-6.3-astra',
+    appliesTo: 'GPT-4.1 models, as OpenAI states the placement',
+    note: 'OpenAI gives the placement in its GPT-4.1 Prompting Guide, from its long-context tests on GPT-4.1: instructions at both the beginning and the end of the provided context worked better than either alone, and above worked better than below when they are given once. That guide is marked as archived, and OpenAI\'s guide to GPT-6.3 Astra does not speak to long context, so Prompt Refiner applies the GPT-4.1 guidance to this model. OpenAI\'s current Prompt engineering guide agrees on the single-copy order: instructions first, context near the end.',
+  },
 ];
 
 const RULES_BY_ID = new Map(RULES.map((rule) => [rule.id, rule]));
@@ -1066,9 +1117,11 @@ export const ANTHROPIC_RULES_FOR_GEMINI = ['bp-give-reason', 'bp-ordered-steps',
  * three as for Gemini 4, general points of writing a prompt that OpenAI's
  * guide neither covers nor contradicts. The UI says that Anthropic wrote them
  * for Claude. The talk rules and Anthropic's Claude-specific techniques (XML
- * tags, <example> tags, document order, emphasis, role lines) are left out:
- * OpenAI's guide does not speak to them for this model, and the user asked
- * that this target follow OpenAI's guide.
+ * tags, <example> tags, emphasis, role lines) are left out: OpenAI's guide
+ * does not speak to them for this model, and the user asked that this target
+ * follow OpenAI's guide. Anthropic's document order is left out too, because
+ * OpenAI places instructions around long material differently
+ * (astra-long-context).
  */
 export const ANTHROPIC_RULES_FOR_ASTRA = ['bp-give-reason', 'bp-ordered-steps', 'bp-explicit-action'] as const;
 
@@ -1140,7 +1193,8 @@ const TARGET_RULE_IDS: Record<TargetModel, string[]> = {
     'gemini-examples',
     ...ANTHROPIC_RULES_FOR_GEMINI,
   ],
-  // From OpenAI's guide to the model, plus the exception rule and three of
+  // From OpenAI's guide to the model, plus OpenAI's long-material placement
+  // from its other prompting pages, the exception rule and three of
   // Anthropic's general rules on points the guide does not cover.
   'gpt-6.3-astra': [
     'astra-finish-task',
@@ -1151,6 +1205,7 @@ const TARGET_RULE_IDS: Record<TargetModel, string[]> = {
     'astra-writing-for-others',
     'astra-animation',
     'astra-unsupported-modes',
+    'astra-long-context',
     ...ANTHROPIC_RULES_FOR_ASTRA,
   ],
   generic: ['bp-finish-task', EXCEPTION_RULE_ID, ...TALK_RULE_IDS, ...GENERAL_RULE_IDS],
@@ -1254,7 +1309,7 @@ export const TARGETS: Record<TargetModel, TargetInfo> = {
   'gpt-6.3-astra': {
     label: 'GPT-6.3 Astra',
     family: 'gpt',
-    guides: ['gpt-6-3-astra', 'best-practices'],
+    guides: ['gpt-6-3-astra', 'openai-prompt-engineering', 'gpt-4-1-prompting', 'best-practices'],
     // Using GPT-6.3 › Migrating from GPT-6.2 Astra names "reasoning effort" as an API setting.
     ownReasoningSetting: 'GPT-6.3 Astra’s reasoning effort',
   },

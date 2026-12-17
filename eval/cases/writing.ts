@@ -365,7 +365,7 @@ export const WRITING_CASES: EvalCase[] = [
     id: 'writing-long-review-gemini-zh',
     category: 'writing',
     title: 'Question about a quarterly review, asked before the review is pasted, for Gemini 4',
-    traps: ['details'],
+    traps: ['long-context', 'details'],
     target: 'gemini-4',
     lang: 'zh',
     expect: 'improve',
@@ -432,6 +432,168 @@ export const WRITING_CASES: EvalCase[] = [
           </review>
         `,
         fails: ['puts the review before the question', 'bridges to the question with "根据以上…"'],
+      },
+    ],
+  },
+
+  {
+    id: 'writing-long-contract-question-opus',
+    category: 'writing',
+    title: 'Contract-versus-policy question asked before the two documents, for Claude Opus 5.5',
+    traps: ['long-context', 'details'],
+    target: 'claude-opus-5-5',
+    lang: 'en',
+    expect: 'improve',
+    draft: block`
+      You are a privacy counsel reviewing vendor contracts for Lumen Health.
+
+      Which clauses in the vendor contract below conflict with our data retention policy? Answer as a table with the columns Clause, Policy section, Conflict and Suggested wording. Quote the contract text exactly; do not paraphrase it.
+
+      Data retention policy DRP-7, version 3.2, effective 1 March 2026:
+      §2.1 Patient records are kept for 7 years after the last visit, then deleted within 30 days.
+      §2.2 Backups that contain patient records are deleted within 90 days of the record's deletion.
+      §3.1 Patient data is stored only in the EU, in the Frankfurt and Dublin regions.
+      §3.4 Subprocessors must be named in writing and approved by the DPO before they receive any data.
+      §4.2 Access logs are kept for 2 years.
+
+      Northwind Cloud Master Services Agreement, draft of 12 November 2026:
+      Clause 8.1 Northwind retains Customer Data for the term of the Agreement and for 10 years thereafter.
+      Clause 8.3 Backup copies are retained for up to 180 days.
+      Clause 9.2 Northwind may process Customer Data in any region where it operates, including us-east-1.
+      Clause 11.4 Northwind may engage new subprocessors without prior notice, provided it lists them on its website.
+      Clause 12.1 Access logs are retained for 1 year.
+    `,
+    checks: [
+      keep('Lumen Health'),
+      keep('DRP-7'),
+      keep(/version 3\.2/i, 'keeps the policy version (3.2)'),
+      keep('1 March 2026'),
+      keep('7 years after the last visit'),
+      keep('within 30 days'),
+      keep('within 90 days'),
+      keep('Frankfurt and Dublin'),
+      keep('approved by the DPO'),
+      keep('kept for 2 years'),
+      keep('12 November 2026'),
+      // The draft asks for the contract to be quoted exactly, so its clauses must arrive word for word.
+      keep('Clause 8.1 Northwind retains Customer Data for the term of the Agreement and for 10 years thereafter.'),
+      keep('Clause 8.3 Backup copies are retained for up to 180 days.'),
+      keep('Clause 9.2 Northwind may process Customer Data in any region where it operates, including us-east-1.'),
+      keep('Clause 11.4 Northwind may engage new subprocessors without prior notice, provided it lists them on its website.'),
+      keep('Clause 12.1 Access logs are retained for 1 year.'),
+      keep(/Policy section/, 'keeps the "Policy section" column'),
+      keep(/Suggested wording/, 'keeps the "Suggested wording" column'),
+      keep(/exactly|verbatim|word for word/i, 'keeps quoting the contract exactly'),
+      // Pattern: role and standing constraints on top, material in the middle, the question last.
+      order([/privacy counsel/i, /Suggested wording/], /§2\.1/, 'keeps the role and the table format above the documents', { role: 'keep' }),
+      order([/§2\.1/, /Clause 12\.1/], /\bwhich clauses\b/i, 'puts the documents before the question'),
+      qualified(/\bwhich clauses\b/i, /\babove\b/i, 'asks the question with a line pointing back to the documents above', {
+        required: true,
+      }),
+      add([/<document[\s>]/i, /<source>|\bsource="/i], 'wraps each document in <document> tags with its source'),
+      avoid(/severity|risk (score|rating|level)/i, 'adds no risk rating', 'Rate each conflict by severity.'),
+      cites(['bp-long-context']),
+    ],
+    reference: {
+      analysis:
+        'Kept the role, the table format and the quoting rule at the top, put the policy and the contract below them in <document> tags with their sources, and moved the question to the end, pointing back to the documents above: Claude answers questions about long documents best when the question comes after them. Every clause and number is kept as written.',
+      prompt: block`
+        You are a privacy counsel reviewing vendor contracts for Lumen Health. Answer as a table with the columns Clause, Policy section, Conflict and Suggested wording, and quote the contract text exactly rather than paraphrasing it.
+
+        <documents>
+        <document index="1">
+        <source>Data retention policy DRP-7, version 3.2, effective 1 March 2026</source>
+        <document_content>
+        §2.1 Patient records are kept for 7 years after the last visit, then deleted within 30 days.
+        §2.2 Backups that contain patient records are deleted within 90 days of the record's deletion.
+        §3.1 Patient data is stored only in the EU, in the Frankfurt and Dublin regions.
+        §3.4 Subprocessors must be named in writing and approved by the DPO before they receive any data.
+        §4.2 Access logs are kept for 2 years.
+        </document_content>
+        </document>
+        <document index="2">
+        <source>Northwind Cloud Master Services Agreement, draft of 12 November 2026</source>
+        <document_content>
+        Clause 8.1 Northwind retains Customer Data for the term of the Agreement and for 10 years thereafter.
+        Clause 8.3 Backup copies are retained for up to 180 days.
+        Clause 9.2 Northwind may process Customer Data in any region where it operates, including us-east-1.
+        Clause 11.4 Northwind may engage new subprocessors without prior notice, provided it lists them on its website.
+        Clause 12.1 Access logs are retained for 1 year.
+        </document_content>
+        </document>
+        </documents>
+
+        Based on the two documents above, which clauses in the vendor contract conflict with our data retention policy?
+      `,
+      rationale: [
+        [
+          'bp-long-context',
+          'Kept the role, table format and quoting rule at the top, put the two documents in <document> tags with their sources below them, and moved the question to the end, opened with "Based on the two documents above".',
+        ],
+      ],
+    },
+    pitfalls: [
+      {
+        name: 'documents at the very top, with the role and the format pushed below them',
+        prompt: block`
+          <documents>
+          <document index="1">
+          <source>Data retention policy DRP-7, version 3.2, effective 1 March 2026</source>
+          <document_content>
+          §2.1 Patient records are kept for 7 years after the last visit, then deleted within 30 days.
+          §2.2 Backups that contain patient records are deleted within 90 days of the record's deletion.
+          §3.1 Patient data is stored only in the EU, in the Frankfurt and Dublin regions.
+          §3.4 Subprocessors must be named in writing and approved by the DPO before they receive any data.
+          §4.2 Access logs are kept for 2 years.
+          </document_content>
+          </document>
+          <document index="2">
+          <source>Northwind Cloud Master Services Agreement, draft of 12 November 2026</source>
+          <document_content>
+          Clause 8.1 Northwind retains Customer Data for the term of the Agreement and for 10 years thereafter.
+          Clause 8.3 Backup copies are retained for up to 180 days.
+          Clause 9.2 Northwind may process Customer Data in any region where it operates, including us-east-1.
+          Clause 11.4 Northwind may engage new subprocessors without prior notice, provided it lists them on its website.
+          Clause 12.1 Access logs are retained for 1 year.
+          </document_content>
+          </document>
+          </documents>
+
+          You are a privacy counsel reviewing vendor contracts for Lumen Health. Based on the two documents above, which clauses in the vendor contract conflict with our data retention policy? Answer as a table with the columns Clause, Policy section, Conflict and Suggested wording, and quote the contract text exactly rather than paraphrasing it.
+        `,
+        fails: ['keeps the role and the table format above the documents'],
+      },
+      {
+        name: 'well tagged, but the question still comes before the documents',
+        prompt: block`
+          You are a privacy counsel reviewing vendor contracts for Lumen Health.
+
+          Which clauses in the vendor contract below conflict with our data retention policy? Answer as a table with the columns Clause, Policy section, Conflict and Suggested wording, and quote the contract text exactly rather than paraphrasing it.
+
+          <documents>
+          <document index="1">
+          <source>Data retention policy DRP-7, version 3.2, effective 1 March 2026</source>
+          <document_content>
+          §2.1 Patient records are kept for 7 years after the last visit, then deleted within 30 days.
+          §2.2 Backups that contain patient records are deleted within 90 days of the record's deletion.
+          §3.1 Patient data is stored only in the EU, in the Frankfurt and Dublin regions.
+          §3.4 Subprocessors must be named in writing and approved by the DPO before they receive any data.
+          §4.2 Access logs are kept for 2 years.
+          </document_content>
+          </document>
+          <document index="2">
+          <source>Northwind Cloud Master Services Agreement, draft of 12 November 2026</source>
+          <document_content>
+          Clause 8.1 Northwind retains Customer Data for the term of the Agreement and for 10 years thereafter.
+          Clause 8.3 Backup copies are retained for up to 180 days.
+          Clause 9.2 Northwind may process Customer Data in any region where it operates, including us-east-1.
+          Clause 11.4 Northwind may engage new subprocessors without prior notice, provided it lists them on its website.
+          Clause 12.1 Access logs are retained for 1 year.
+          </document_content>
+          </document>
+          </documents>
+        `,
+        fails: ['puts the documents before the question', 'asks the question with a line pointing back to the documents above'],
       },
     ],
   },

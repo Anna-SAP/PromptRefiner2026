@@ -3,6 +3,7 @@ import type { TargetModel } from '../shared/protocol';
 import {
   detectLanguage,
   excerpt,
+  globalPattern,
   lengthLimits,
   mentionsNumber,
   normalize,
@@ -37,9 +38,34 @@ export function add(patterns: RegExp | RegExp[], label: string, min?: number): C
   return { kind: 'add', role: 'improve', patterns: list, min: min ?? list.length, label };
 }
 
-/** Everything in `first` comes before `then`: "the fixed instructions come before the per-session details". */
-export function order(first: RegExp | RegExp[], then: RegExp, label: string): Check {
-  return { kind: 'order', role: 'improve', first: Array.isArray(first) ? first : [first], then, label };
+/**
+ * Everything in `first` comes before `then`: "the fixed instructions come
+ * before the per-session details". With role keep: the draft already has this
+ * order and the refinement keeps it.
+ */
+export function order(
+  first: RegExp | RegExp[],
+  then: RegExp,
+  label: string,
+  { role = 'improve' }: { role?: 'improve' | 'keep' } = {},
+): Check {
+  return { kind: 'order', role, first: Array.isArray(first) ? first : [first], then, label };
+}
+
+/**
+ * The instruction is stated before the material and again after it: it
+ * matches ahead of the first match of `start` and behind the last match of `end`.
+ */
+export function around(pattern: RegExp, start: RegExp, end: RegExp, label: string): Check {
+  return { kind: 'around', role: 'improve', pattern, start, end, label };
+}
+
+/** Where the material a check like around() surrounds starts and ends in the normalized prompt, or null. */
+export function materialSpan(prompt: string, start: RegExp, end: RegExp): { from: number; to: number } | null {
+  const from = prompt.search(start);
+  const last = [...prompt.matchAll(globalPattern(end))].at(-1);
+  if (from === -1 || last === undefined) return null;
+  return { from, to: last.index + last[0].length };
 }
 
 export function qualified(
@@ -183,6 +209,13 @@ export function runCheck(check: Check, subject: Subject, context: CaseContext): 
         if (at === -1) return `${pattern} not found`;
         if (at > then) return `"${firstMatch(check.then, prompt)}" comes before "${firstMatch(pattern, prompt)}"`;
       }
+      return null;
+    }
+    case 'around': {
+      const span = materialSpan(prompt, check.start, check.end);
+      if (span === null) return `the material (${check.start} … ${check.end}) not found`;
+      if (!check.pattern.test(prompt.slice(0, span.from))) return 'not stated before the material';
+      if (!check.pattern.test(prompt.slice(span.to))) return 'not stated again after the material';
       return null;
     }
     case 'qualified': {

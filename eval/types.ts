@@ -17,6 +17,7 @@ export type Category = (typeof CATEGORIES)[number];
  * not-a-task    — the draft talks to the refiner; it must still be rewritten, not carried out
  * already-good  — little should change
  * earlier-session — the request builds on an earlier refinement
+ * long-context  — the question comes before long material; where it goes depends on the target's maker
  */
 export type Trap =
   | 'details'
@@ -27,7 +28,8 @@ export type Trap =
   | 'rule-interplay'
   | 'not-a-task'
   | 'already-good'
-  | 'earlier-session';
+  | 'earlier-session'
+  | 'long-context';
 
 /**
  * Who a check speaks for.
@@ -63,8 +65,18 @@ export type Check =
   | (Base & { kind: 'drop'; role: 'improve' | 'keep'; pattern: RegExp })
   /** At least `min` of the patterns match the refined prompt. */
   | (Base & { kind: 'add'; role: 'improve'; patterns: RegExp[]; min: number })
-  /** Each pattern in `first` appears before the first match of `then`. */
-  | (Base & { kind: 'order'; role: 'improve'; first: RegExp[]; then: RegExp })
+  /**
+   * Each pattern in `first` appears before the first match of `then`. Usually
+   * an improve check; a keep check when the draft already has that order and
+   * the refinement must not undo it.
+   */
+  | (Base & { kind: 'order'; role: 'improve' | 'keep'; first: RegExp[]; then: RegExp })
+  /**
+   * `pattern` appears both before the material (ahead of the first match of
+   * `start`) and after it (behind the last match of `end`): an instruction
+   * stated on both sides of long material.
+   */
+  | (Base & { kind: 'around'; role: 'improve'; pattern: RegExp; start: RegExp; end: RegExp })
   /**
    * Every sentence that matches `pattern` also matches `qualifier`; with
    * `required`, at least one sentence matches `pattern`.

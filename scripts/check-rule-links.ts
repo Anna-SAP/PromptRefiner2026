@@ -15,8 +15,8 @@
  * as the `id` of an HTML heading. OpenAI's anchors contain dots
  * (`gpt-6.3-astra-task-completion`). Google AI Studio answers a request
  * without a browser's Accept header with the page's Markdown source, where the
- * anchor follows the heading as `{% id="…" %}`; the page in a browser gives the
- * heading that id.
+ * anchor follows the heading as `{#…}` (earlier as `{% id="…" %}`); the page in
+ * a browser gives the heading that id.
  */
 import { ALL_RULES, GUIDES, type GuideId, isTalkSource, sourceUrl } from '../shared/rules';
 
@@ -46,7 +46,8 @@ for (const rule of ALL_RULES) {
     const anchor = source.anchor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const hasAnchor =
       new RegExp(`<h[1-6][^>]*\\bid="${anchor}"`).test(html) ||
-      new RegExp(`^#{1,6} .*\\{%[^%]*\\bid="${anchor}"[^%]*%\\}\\s*$`, 'm').test(html);
+      new RegExp(`^#{1,6} .*\\{%[^%]*\\bid="${anchor}"[^%]*%\\}\\s*$`, 'm').test(html) ||
+      new RegExp(`^#{1,6} .*\\{#${anchor}\\}\\s*$`, 'm').test(html);
     const hasHeading = html.includes(source.section) || html.includes(source.section.replace(/'/g, '’'));
     if (hasAnchor && hasHeading) {
       console.log(`ok    ${rule.id}  ${sourceUrl(source)}`);

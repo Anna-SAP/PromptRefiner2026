@@ -88,7 +88,7 @@ const GEMINI_4_INTRO =
   'The refined prompt will be run on a Gemini 4 model: Gemini 4 Carbon, Neon, Argon or Hydrogen. Google gives the same prompting guidance for all four; they differ in API settings such as the default thinking level, not in how a prompt is written. The rules below come from Google\'s Gemini documentation, plus a few general rules from Anthropic\'s prompting guidance on points Google\'s pages do not cover.';
 
 const GPT_6_3_ASTRA_INTRO =
-  'The refined prompt will be run on GPT-6.3 Astra (API model gpt-6.3-astra), OpenAI\'s flagship model for coding, visual design and professional work. The rules below come from OpenAI\'s guide to this model, plus a few general rules from Anthropic\'s prompting guidance on points OpenAI\'s guide does not cover. Several of OpenAI\'s rules start from excerpts of its Codex system prompt, which it offers for tuning a behaviour that needs it.';
+  'The refined prompt will be run on GPT-6.3 Astra (API model gpt-6.3-astra), OpenAI\'s flagship model for coding, visual design and professional work. The rules below come from OpenAI\'s guide to this model, plus one rule on long material from OpenAI\'s other prompting guides, since the guide to this model does not cover it, and a few general rules from Anthropic\'s prompting guidance on points OpenAI\'s pages do not cover. Several of OpenAI\'s rules start from excerpts of its Codex system prompt, which it offers for tuning a behaviour that needs it.';
 
 /** Targets whose rules come from another maker's guidance, with what the refiner is told about them. */
 const OTHER_MAKER_INTROS: Partial<Record<TargetModel, string>> = {
@@ -159,9 +159,21 @@ export function buildEarlierSessions(references: RefineReference[]): string {
 }
 
 /**
+ * The line that closes the user turn. The draft, the earlier sessions and the
+ * images above it can be long, and the system prompt that says what to do with
+ * them is further up still; Claude answers best when the request comes after
+ * long material (Prompting best practices › Long context prompting), so the
+ * turn ends by pointing back to the material and restating the job. It is the
+ * same on every request and sits after the cached system blocks, so the cached
+ * prefix does not change.
+ */
+export const CLOSING_REQUEST =
+  'Based on the material above, refine the draft in <raw_request> as the system prompt describes, and reply with the three blocks it asks for.';
+
+/**
  * Builds the user turn. Earlier sessions and images come first, then the
- * draft: Claude reads reference material best when it precedes the request
- * that uses it.
+ * draft, then the closing request: Claude reads reference material best when
+ * it precedes the request that uses it.
  */
 export function buildUserContent(request: RefineRequest): Anthropic.Beta.BetaContentBlockParam[] {
   const draft = request.inputText.trim() || IMAGE_ONLY_NOTE;
@@ -177,5 +189,6 @@ export function buildUserContent(request: RefineRequest): Anthropic.Beta.BetaCon
       }),
     ),
     { type: 'text', text: `<raw_request>\n${draft}\n</raw_request>` },
+    { type: 'text', text: CLOSING_REQUEST },
   ];
 }

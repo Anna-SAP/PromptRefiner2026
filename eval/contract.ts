@@ -50,9 +50,9 @@ export function checkContract(evalCase: EvalCase, source: MetaPromptSource = CUR
   if (!validation.ok) problems.push(`the app would reject this request: ${validation.message}`);
 
   const blocks = source.buildUserContent(request);
-  const last = blocks.at(-1);
+  const draftBlock = blocks.find((block) => block.type === 'text' && block.text.startsWith('<raw_request>'));
   const expectedDraft = `<raw_request>\n${evalCase.draft.trim()}\n</raw_request>`;
-  if (last?.type !== 'text' || last.text !== expectedDraft) {
+  if (draftBlock?.type !== 'text' || draftBlock.text !== expectedDraft) {
     problems.push('the draft does not reach the model word for word inside <raw_request>');
   }
   if (evalCase.references?.length) {

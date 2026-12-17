@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import { CLOSING_REQUEST } from '../shared/prompt';
 import { CASES } from './cases/index';
 import { targetFingerprint } from './fingerprint';
 import { referenceAnswer, renderAnswer } from './output';
@@ -18,7 +19,8 @@ type FakeReply = { text: string; stopReason?: string } | Error;
  * Stands in for the Anthropic client: answers each request through `reply`,
  * streamed in small pieces like the real API. It also checks that the request
  * is the one the app would send for the case: the case's draft inside
- * <raw_request>, and the meta-prompt section for the case's target.
+ * <raw_request>, the app's closing request after it, and the meta-prompt
+ * section for the case's target.
  */
 function fakeClient(reply: (evalCase: EvalCase) => FakeReply, seen: string[] = []): Anthropic {
   const stream = (params: {
@@ -27,7 +29,9 @@ function fakeClient(reply: (evalCase: EvalCase) => FakeReply, seen: string[] = [
     messages: { content: { type: string; text?: string }[] }[];
   }) => {
     const system = params.system.map((block) => block.text).join('\n\n');
-    const user = params.messages[0]?.content.at(-1)?.text ?? '';
+    const content = params.messages[0]?.content ?? [];
+    if (content.at(-1)?.text !== CLOSING_REQUEST) throw new Error('the user turn does not end with the closing request');
+    const user = content.find((block) => block.type === 'text' && block.text?.startsWith('<raw_request>'))?.text ?? '';
     // The base prompt shows the tag as an example; the target section, last, gives the real one.
     const target = [...system.matchAll(/<rationale target="([^"]+)">/g)].at(-1)?.[1];
     const evalCase = CASES.find((c) => c.target === target && user === `<raw_request>\n${c.draft.trim()}\n</raw_request>`);
