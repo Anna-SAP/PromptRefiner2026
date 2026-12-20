@@ -1,9 +1,14 @@
 import { ExternalLink, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { ENGINES, ENGINE_INFO, type EngineId, keyLooksLike } from '../../shared/engines';
+import { DIRECT_BASE_URLS } from '../lib/mode';
 
 interface ApiKeyDialogProps {
   isOpen: boolean;
-  hasKey: boolean;
+  /** The engine whose key this dialog shows, saves and removes: the one selected in the header. */
+  engine: EngineId;
+  /** Which engines have a key saved in this browser. */
+  hasKey: (engine: EngineId) => boolean;
   remembered: boolean;
   onSave: (key: string, remember: boolean) => void;
   onRemove: () => void;
@@ -11,10 +16,12 @@ interface ApiKeyDialogProps {
 }
 
 /**
- * Browser-only build: where the user enters their own Anthropic API key.
- * A saved key is never shown again — the field only accepts a replacement.
+ * Browser-only build: where the user enters their own API key for one engine.
+ * Each engine has its own key; this dialog only ever touches the selected
+ * engine's. A saved key is never shown again — the field only accepts a
+ * replacement.
  */
-export default function ApiKeyDialog({ isOpen, hasKey, remembered, onSave, onRemove, onClose }: ApiKeyDialogProps) {
+export default function ApiKeyDialog({ isOpen, engine, hasKey, remembered, onSave, onRemove, onClose }: ApiKeyDialogProps) {
   const [value, setValue] = useState('');
   const [remember, setRemember] = useState(remembered);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -33,8 +40,12 @@ export default function ApiKeyDialog({ isOpen, hasKey, remembered, onSave, onRem
 
   if (!isOpen) return null;
 
+  const info = ENGINE_INFO[engine];
+  const saved = hasKey(engine);
   const trimmed = value.trim();
-  const looksUnusual = trimmed.length > 0 && !trimmed.startsWith('sk-ant-');
+  const looksLike = trimmed ? keyLooksLike(trimmed) : null;
+  const wrongEngine = looksLike !== null && looksLike !== engine ? ENGINE_INFO[looksLike].label : null;
+  const others = ENGINES.filter((other) => other !== engine);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -51,13 +62,13 @@ export default function ApiKeyDialog({ isOpen, hasKey, remembered, onSave, onRem
         aria-modal="true"
         aria-labelledby="api-key-title"
         onSubmit={handleSubmit}
-        className="relative w-full max-w-md rounded-2xl border border-dark-border bg-dark-surface p-6 shadow-2xl"
+        className="relative max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-dark-border bg-dark-surface p-6 shadow-2xl"
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="flex items-center gap-2 text-slate-100">
             <KeyRound className="h-5 w-5 text-brand-400" aria-hidden />
             <h2 id="api-key-title" className="text-lg font-semibold">
-              Anthropic API Key
+              {info.label} API Key
             </h2>
           </div>
           <button
@@ -70,12 +81,23 @@ export default function ApiKeyDialog({ isOpen, hasKey, remembered, onSave, onRem
           </button>
         </div>
 
-        <p className="mb-4 text-sm leading-relaxed text-slate-400">
-          This page has no server of its own. It calls Claude straight from your browser, using your key.
+        <p className="mb-3 text-sm leading-relaxed text-slate-400">
+          This page has no server of its own. With {info.label} selected, it calls the {info.label} API straight from
+          your browser, using your {info.label} key.
+        </p>
+
+        <p
+          role="status"
+          className={`mb-4 flex items-center gap-2 text-sm font-medium ${saved ? 'text-green-400' : 'text-amber-400'}`}
+        >
+          <span aria-hidden className={`h-2 w-2 rounded-full ${saved ? 'bg-green-400' : 'bg-amber-400'}`} />
+          {saved
+            ? `Set: your ${info.label} key is saved ${remembered ? 'on this device' : 'until this tab closes'}.`
+            : `Not set: no ${info.label} key is saved in this browser.`}
         </p>
 
         <label htmlFor="api-key-input" className="mb-1.5 block text-xs font-medium text-slate-300">
-          {hasKey ? 'Replace the saved key' : 'Your API key'}
+          {saved ? `Replace the saved ${info.label} key` : `Your ${info.label} API key`}
         </label>
         <input
           ref={inputRef}
@@ -83,13 +105,16 @@ export default function ApiKeyDialog({ isOpen, hasKey, remembered, onSave, onRem
           type="password"
           value={value}
           onChange={(event) => setValue(event.target.value)}
-          placeholder={hasKey ? 'A key is saved. Paste a new one to replace it.' : 'sk-ant-…'}
+          placeholder={saved ? 'A key is saved. Paste a new one to replace it.' : info.keyPlaceholder}
           autoComplete="off"
           spellCheck={false}
           className="w-full rounded-lg border border-dark-border bg-dark-bg/60 px-3 py-2 font-mono text-sm text-slate-200 placeholder-slate-600 outline-none focus:border-brand-500/60"
         />
-        {looksUnusual && (
-          <p className="mt-1.5 text-xs text-amber-400">Anthropic keys usually start with “sk-ant-”. Check that this is the right one.</p>
+        {wrongEngine && (
+          <p className="mt-1.5 text-xs text-amber-400">
+            This looks like a key for {wrongEngine}, and it would be saved as your {info.label} key. Check that it is the
+            right one, or close this and select {wrongEngine} first.
+          </p>
         )}
 
         <label className="mt-4 flex items-start gap-2.5 text-sm text-slate-300">
@@ -110,29 +135,35 @@ export default function ApiKeyDialog({ isOpen, hasKey, remembered, onSave, onRem
         <p className="mt-4 flex items-start gap-2 rounded-lg border border-dark-border bg-dark-bg/40 p-3 text-xs leading-relaxed text-slate-400">
           <ShieldCheck size={14} className="mt-0.5 shrink-0 text-green-400" aria-hidden />
           <span>
-            The key is stored only in this browser and sent only to the Anthropic API. Usage is billed to your
-            Anthropic account.
+            The key is stored only in this browser and sent only to the {info.label} API ({new URL(DIRECT_BASE_URLS[engine] ?? info.baseUrl).host}).{' '}
+            {info.billing}
           </span>
+        </p>
+
+        <p className="mt-3 text-xs text-slate-500">
+          Each engine has its own key.{' '}
+          {others.map((other) => `${ENGINE_INFO[other].label}: ${hasKey(other) ? 'saved' : 'not set'}`).join(' · ')}.
+          Select an engine at the top of the page to manage its key.
         </p>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <a
-            href="https://console.anthropic.com/settings/keys"
+            href={info.keysUrl}
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-1 text-xs text-brand-400 hover:text-brand-300"
           >
-            Get a key
+            Get your {info.label} API key
             <ExternalLink size={12} aria-hidden />
           </a>
           <div className="flex gap-2">
-            {hasKey && (
+            {saved && (
               <button
                 type="button"
                 onClick={onRemove}
                 className="rounded-lg border border-red-900/40 px-3 py-2 text-sm font-medium text-red-400 transition-colors hover:bg-red-950/30"
               >
-                Remove key
+                Remove {info.label} key
               </button>
             )}
             <button

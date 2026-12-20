@@ -1,23 +1,30 @@
 import { useId, useState } from 'react';
+import { ENGINE_INFO, type EngineId } from '../../shared/engines';
 import type { EffortLevel, TargetModel } from '../../shared/protocol';
 import { TARGETS } from '../../shared/rules';
 
 // The wording follows "Calibrate effort" in Anthropic's guide to prompting
 // Claude Fable 5.2, the model this app refines with by default: `high` is the
 // recommended starting point, `medium` suits everyday work, and effort barely
-// changes the length of a reply.
-const OPTIONS: { value: EffortLevel; label: string; hint: string }[] = [
-  { value: 'low', label: 'Quick', hint: 'Fastest and cheapest, for simple requests.' },
-  { value: 'medium', label: 'Balanced', hint: 'The everyday default here. Enough for most prompts.' },
+// changes the length of a reply. That recommendation is Anthropic's, about its
+// own model, so the other engines get a hint that claims no more than "slower".
+const OPTIONS: { value: EffortLevel; label: string; hint: (engine: EngineId) => string }[] = [
+  { value: 'low', label: 'Quick', hint: () => 'Fastest and cheapest, for simple requests.' },
+  { value: 'medium', label: 'Balanced', hint: () => 'The everyday default here. Enough for most prompts.' },
   {
     value: 'high',
     label: 'Deep',
-    hint: 'Anthropic’s recommended starting point for Claude Fable 5.2. Noticeably slower.',
+    hint: (engine) =>
+      engine === 'anthropic'
+        ? 'Anthropic’s recommended starting point for Claude Fable 5.2. Noticeably slower.'
+        : 'The most thorough of the three. Noticeably slower.',
   },
 ];
 
 interface EffortSelectProps {
   value: EffortLevel;
+  /** The engine that does the refining: effort is its setting. */
+  engine: EngineId;
   /** The model the refined prompt is for. It does not change what effort sets, only how the hint says it. */
   target: TargetModel;
   disabled: boolean;
@@ -25,18 +32,21 @@ interface EffortSelectProps {
 }
 
 /**
- * How hard Claude thinks about the rewrite; maps to the API's `effort` setting.
+ * How hard the refining model thinks about the rewrite. Each engine has its own
+ * name for the setting (Anthropic `effort`, Gemini `thinking_level`, OpenAI
+ * `reasoning.effort`); all three take low, medium and high.
  *
  * The line under the buttons says what the selected level means. Pointing at
  * or focusing another level previews its description before choosing it.
  *
- * Claude does the refining whatever the target model is, so effort is always
- * Claude's. When the target is another maker's model, the last line says so
- * and names that model's own reasoning setting, which the user sets in the
- * request they send to it.
+ * The selected engine does the refining whatever the target model is, so
+ * effort is always that engine's. When the target is a model with a reasoning
+ * setting of its own, the last line says so and names it: the user sets that
+ * one in the request they send to the target model.
  */
-export default function EffortSelect({ value, target, disabled, onChange }: EffortSelectProps) {
+export default function EffortSelect({ value, engine, target, disabled, onChange }: EffortSelectProps) {
   const id = useId();
+  const assistant = ENGINE_INFO[engine].assistant;
   const [preview, setPreview] = useState<EffortLevel | null>(null);
   const described = preview ?? value;
   const ownReasoningSetting = TARGETS[target].ownReasoningSetting;
@@ -86,15 +96,15 @@ export default function EffortSelect({ value, target, disabled, onChange }: Effo
               {option.label} ({option.value})
             </span>
             <span aria-hidden> · </span>
-            {option.hint}
+            {option.hint(engine)}
           </p>
         ))}
       </div>
 
       <p className="text-xs text-slate-500">
         {ownReasoningSetting
-          ? `Effort sets how much Claude thinks while it refines your prompt, not how long the result is. ${ownReasoningSetting} is a separate setting in the API request you send to that model.`
-          : 'Effort sets how much Claude thinks, not how long the result is.'}
+          ? `Effort sets how much ${assistant} thinks while it refines your prompt, not how long the result is. ${ownReasoningSetting} is a separate setting in the API request you send to the target model.`
+          : `Effort sets how much ${assistant} thinks, not how long the result is.`}
       </p>
     </div>
   );

@@ -4,6 +4,8 @@
  * side was not updated.
  */
 
+import type { EngineId } from './engines';
+
 export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
 export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
@@ -13,8 +15,9 @@ export function isEffortLevel(value: unknown): value is EffortLevel {
 
 /**
  * The model the refined prompt is written for: the one the user will paste it
- * into. This is separate from the model that does the refining, which is
- * always Claude. `gemini-4` stands for all four Gemini 4 models (Carbon, Neon,
+ * into. This is separate from the engine and model that do the refining
+ * (`engine` and `model` on the request, engines.ts): any engine can refine for
+ * any target. `gemini-4` stands for all four Gemini 4 models (Carbon, Neon,
  * Argon, Hydrogen), which share Google's prompting guidance. `gpt-6.3-astra`
  * is OpenAI's model of that API name. `generic` means no particular model, so
  * only Anthropic's cross-model rules apply.
@@ -34,7 +37,7 @@ export function isTargetModel(value: unknown): value is TargetModel {
   return typeof value === 'string' && (TARGET_MODELS as readonly string[]).includes(value);
 }
 
-/** Image formats Claude's vision input accepts. */
+/** Image formats the app accepts. All three engines read these four. */
 export const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const;
 export type ImageMediaType = (typeof SUPPORTED_IMAGE_TYPES)[number];
 
@@ -46,7 +49,7 @@ export const LIMITS = {
   /** Longest draft the server accepts, in characters. */
   maxInputChars: 100_000,
   maxImages: 10,
-  /** Per-image ceiling the Claude API enforces. */
+  /** Per-image ceiling. The Claude API enforces it; the other engines allow at least as much. */
   maxImageBytes: 5 * 1024 * 1024,
   /** Keeps a full request comfortably under the API's 32 MB body limit. */
   maxTotalImageBytes: 20 * 1024 * 1024,
@@ -86,11 +89,23 @@ export interface RefineRequest {
   effort?: EffortLevel;
   /** Absent means DEFAULT_TARGET. */
   targetModel?: TargetModel;
+  /**
+   * Which company's API does the refining. Absent means DEFAULT_ENGINE. Only
+   * this engine is called: a failure is reported, never retried elsewhere.
+   */
+  engine?: EngineId;
+  /**
+   * The engine's model ID, when the user typed one. Absent means the engine's
+   * configured default. This is not `targetModel`.
+   */
+  model?: string;
 }
 
 export type RefineErrorCode =
   | 'invalid_request'
   | 'auth'
+  /** The account behind the key has no credit or quota left. */
+  | 'quota'
   | 'permission'
   | 'model_not_found'
   | 'rate_limited'
@@ -100,10 +115,11 @@ export type RefineErrorCode =
   | 'incomplete'
   | 'server';
 
-/** Token counts for one refinement, as the API reports them. */
+/** Token counts for one refinement, as the engine's API reports them. */
 export interface Usage {
-  /** Input tokens after the last cache breakpoint: billed at the full input rate. */
+  /** Input tokens that were neither read from nor written to the prompt cache: billed at the full input rate. */
   inputTokens: number;
+  /** Output tokens, thinking included. */
   outputTokens: number;
   /** Input tokens read from the prompt cache: billed at a fraction of the input rate. */
   cacheReadTokens: number;
@@ -113,7 +129,7 @@ export interface Usage {
 
 /** Events the server streams back over SSE, one JSON object per `data:` line. */
 export type StreamEvent =
-  /** A piece of Claude's summarized reasoning, shown while the answer forms. */
+  /** A piece of the model's summarized reasoning, shown while the answer forms. Not every engine or model sends any. */
   | { type: 'thinking'; text: string }
   /** A piece of the answer itself. */
   | { type: 'text'; text: string }
@@ -131,9 +147,18 @@ export interface ApiErrorBody {
   error: { code: RefineErrorCode; message: string };
 }
 
+/** What the UI needs to know about one engine. */
+export interface EngineStatus {
+  /** Server build: the server has a key for this engine. Browser-only build: always true, the key is entered in the page. */
+  available: boolean;
+  /** The model ID used when the user has not typed another. */
+  model: string;
+}
+
 /** Returned by GET /api/config so the UI can label itself truthfully. */
 export interface AppConfig {
-  model: string;
-  modelLabel: string;
   defaultEffort: EffortLevel;
+  engines: Record<EngineId, EngineStatus>;
+  /** Whether a request may name its own model ID. A server can turn this off; then only `engines[…].model` is used. */
+  allowModelOverride: boolean;
 }

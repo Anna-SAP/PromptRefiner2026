@@ -3,8 +3,8 @@ name: Build and deploy
 # Every push to main builds the browser-only app and publishes it to GitHub
 # Pages. Pull requests run the same checks and build, without deploying.
 #
-# The published app contains no API key: each visitor enters their own in the
-# page. This workflow therefore needs no secrets.
+# The published app contains no API key: each visitor enters their own, for
+# the engine they use, in the page. This workflow therefore needs no secrets.
 
 on:
   push:
@@ -45,8 +45,10 @@ jobs:
 
       - name: Check the build contains no API key
         run: |
-          if grep -rIlE 'sk-ant-[A-Za-z0-9_-]{20,}' dist; then
-            echo "::error::An Anthropic API key was found in the build output."
+          # Anthropic (sk-ant-…) and OpenAI (sk-…, sk-proj-…) keys, then Google keys (AIza…).
+          # The key must start a word, so that "mask-…" in a class name is not taken for one.
+          if grep -rIlE '(^|[^A-Za-z0-9_-])(sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{30,})' dist; then
+            echo "::error::An API key was found in the build output."
             exit 1
           fi
 

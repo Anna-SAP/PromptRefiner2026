@@ -5,24 +5,35 @@ import { buildSystemBlocks, buildUserContent } from './prompt';
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
-export interface RefineOptions {
+/** What every engine needs to know to run one refinement. */
+export interface EngineRunOptions {
+  /** The engine's own model ID. */
   model: string;
+  /** Ceiling on output tokens, thinking included. */
   maxTokens: number;
   effort: EffortLevel;
-  /** Let the API re-run a request that a safety classifier declined. */
-  useFallbacks: boolean;
   signal?: AbortSignal;
   /** Called once, as soon as the API accepts the request and starts streaming. */
   onOpen?: () => void;
 }
 
+export interface RefineOptions extends EngineRunOptions {
+  /** Let the API re-run a request that a safety classifier declined, on another Claude model. */
+  useFallbacks: boolean;
+}
+
 /**
- * Sends one refinement request to Claude and reports progress through `emit`.
+ * The Anthropic engine: sends one refinement request to Claude and reports
+ * progress through `emit`.
  *
- * This is the single place that talks to the Messages API. The Express server
- * and the browser-only build both call it, so the two always send the same
- * request and interpret the answer the same way. SDK errors are thrown for the
- * caller to translate; a refusal is reported as an `error` event.
+ * This is the single place that talks to the Messages API. The Express server,
+ * the browser-only build and the eval all call it, so they always send the
+ * same request and interpret the answer the same way. SDK errors are thrown
+ * for the caller to translate; a refusal is reported as an `error` event.
+ *
+ * The Gemini and OpenAI engines are refineGemini.ts and refineOpenAI.ts. They
+ * send the same meta-prompt and the same user turn, and report through the
+ * same events.
  */
 export async function runRefinement(
   client: Anthropic,

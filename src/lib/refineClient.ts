@@ -66,7 +66,7 @@ async function streamRefineViaServer(
     }
   } catch (error) {
     if (error instanceof RefineError || signal.aborted) throw error;
-    throw new RefineError('network', 'The connection dropped while Claude was responding. Try again.');
+    throw new RefineError('network', 'The connection dropped while the model was responding. Try again.');
   } finally {
     reader.cancel().catch(() => {});
   }
@@ -81,8 +81,8 @@ async function streamRefineViaServer(
  * else, including a stream that ends without saying it finished. Aborting via
  * `signal` rejects with an abort error, which callers detect via the signal.
  *
- * Which transport runs is fixed at build time. The Anthropic SDK is imported
- * lazily, so the normal server-backed build never downloads it.
+ * Which transport runs is fixed at build time. The code that calls the engines'
+ * APIs is imported lazily, so the normal server-backed build never downloads it.
  */
 export async function streamRefine(
   request: RefineRequest,

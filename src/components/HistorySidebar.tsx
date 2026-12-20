@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ChevronRight,
   Clock,
+  Cpu,
   Download,
   Link2,
   MessageSquare,
@@ -11,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { sessionDateFormat, sessionTitle } from '../lib/sessionLabel';
+import { sessionDateFormat, sessionEngine, sessionTitle } from '../lib/sessionLabel';
 import type { HistoryItem } from '../types';
 
 /**
@@ -78,7 +79,10 @@ export default function HistorySidebar({
     if (!needle) return history;
     return history.filter(
       (item) =>
-        item.originalPrompt.toLowerCase().includes(needle) || item.refinedPrompt.toLowerCase().includes(needle),
+        item.originalPrompt.toLowerCase().includes(needle) ||
+        item.refinedPrompt.toLowerCase().includes(needle) ||
+        // Also by what refined it: "openai", or a model ID.
+        (sessionEngine(item) ?? '').toLowerCase().includes(needle),
     );
   }, [history, query]);
   const visible = matches.slice(0, limit);
@@ -197,6 +201,13 @@ export default function HistorySidebar({
                         {sessionTitle(item)}
                       </span>
                     </span>
+                    {sessionEngine(item) && (
+                      <span className="flex items-center gap-1.5 pr-6 text-xs text-slate-500">
+                        <Cpu size={12} className="shrink-0" aria-hidden />
+                        <span className="sr-only">Refined with</span>
+                        <span className="min-w-0 truncate font-mono">{sessionEngine(item)}</span>
+                      </span>
+                    )}
                     {item.basedOn && item.basedOn.length > 0 && (
                       <span className="flex items-center gap-1.5 text-xs text-slate-500">
                         <Link2 size={12} aria-hidden />
