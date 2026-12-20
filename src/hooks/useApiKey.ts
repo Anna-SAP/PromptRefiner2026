@@ -1,19 +1,27 @@
 import { useCallback, useState } from 'react';
+import { ENGINES, type EngineId } from '../../shared/engines';
 import { type StoredApiKey, clearApiKey, loadApiKey, saveApiKey } from '../lib/apiKey';
 
-/** The user's own API key in the browser-only build. See lib/apiKey.ts for where it is kept. */
+type StoredKeys = Record<EngineId, StoredApiKey | null>;
+
+const loadAll = () => Object.fromEntries(ENGINES.map((engine) => [engine, loadApiKey(engine)])) as StoredKeys;
+
+/** The user's own API keys in the browser-only build, one per engine. See lib/apiKey.ts for where they are kept. */
 export function useApiKey() {
-  const [stored, setStored] = useState<StoredApiKey | null>(loadApiKey);
+  const [stored, setStored] = useState<StoredKeys>(loadAll);
 
-  const save = useCallback((key: string, remember: boolean) => {
-    saveApiKey(key, remember);
-    setStored({ key, remembered: remember });
+  const save = useCallback((engine: EngineId, key: string, remember: boolean) => {
+    saveApiKey(engine, key, remember);
+    setStored((current) => ({ ...current, [engine]: { key, remembered: remember } }));
   }, []);
 
-  const clear = useCallback(() => {
-    clearApiKey();
-    setStored(null);
+  const clear = useCallback((engine: EngineId) => {
+    clearApiKey(engine);
+    setStored((current) => ({ ...current, [engine]: null }));
   }, []);
 
-  return { hasKey: stored !== null, remembered: stored?.remembered ?? false, save, clear };
+  const hasKey = useCallback((engine: EngineId) => stored[engine] !== null, [stored]);
+  const remembered = useCallback((engine: EngineId) => stored[engine]?.remembered ?? false, [stored]);
+
+  return { hasKey, remembered, save, clear };
 }

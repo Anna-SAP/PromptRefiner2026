@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { ENGINES } from './engines';
 import { LIMITS, TARGET_MODELS } from './protocol';
 import { validateRefineRequest } from './validate';
 
@@ -111,5 +112,38 @@ describe('validateRefineRequest', () => {
   it('rejects earlier sessions that are too long in total', () => {
     const half = { ...SESSION, refinedPrompt: 'a'.repeat(LIMITS.maxReferenceChars / 2) };
     assert.match(messageOf({ inputText: 'x', references: [half, half] }), /too long in total/);
+  });
+
+  it('accepts an engine and that engine\'s model, apart from the target model', () => {
+    const result = validateRefineRequest({ inputText: 'x', engine: 'openai', model: ' gpt-6.3-astra ', targetModel: 'claude-fable-5-2' });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.value.engine, 'openai');
+    assert.equal(result.value.model, 'gpt-6.3-astra');
+    assert.equal(result.value.targetModel, 'claude-fable-5-2');
+  });
+
+  it('leaves engine and model out when the request names neither', () => {
+    const result = validateRefineRequest({ inputText: 'x', model: '   ' });
+    assert.equal(result.ok && 'engine' in result.value, false);
+    assert.equal(result.ok && 'model' in result.value, false);
+  });
+
+  it('accepts every engine and rejects anything else, a target model included', () => {
+    for (const engine of ENGINES) assert.equal(validateRefineRequest({ inputText: 'x', engine }).ok, true, engine);
+    assert.match(messageOf({ inputText: 'x', engine: 'gemini-4' }), /"engine" must be one of: anthropic, gemini, openai/);
+    assert.match(messageOf({ inputText: 'x', engine: 'mistral' }), /"engine" must be one of/);
+    assert.match(messageOf({ inputText: 'x', engine: 7 }), /"engine" must be one of/);
+  });
+
+  it('does not take an engine for a target model', () => {
+    assert.match(messageOf({ inputText: 'x', targetModel: 'openai' }), /"targetModel" must be one of/);
+  });
+
+  it('rejects a model ID that is not one', () => {
+    assert.match(messageOf({ inputText: 'x', model: 'gpt 6.3' }), /model ID is not valid/);
+    assert.match(messageOf({ inputText: 'x', model: 'a\nb' }), /model ID is not valid/);
+    assert.match(messageOf({ inputText: 'x', model: 42 }), /model ID is not valid/);
+    assert.match(messageOf({ inputText: 'x', model: 'x'.repeat(200) }), /model ID is not valid/);
   });
 });

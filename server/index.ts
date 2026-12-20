@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type ErrorRequestHandler } from 'express';
+import { ENGINES, ENGINE_INFO } from '../shared/engines';
 import type { ApiErrorBody, AppConfig } from '../shared/protocol';
 import { config } from './config';
 import { handleRefine } from './refine';
@@ -18,10 +19,16 @@ async function startServer(): Promise<void> {
   app.use('/api', express.json({ limit: '30mb' }));
 
   app.get('/api/config', (_req, res) => {
+    // Says which engines have a key, never the keys themselves.
     const body: AppConfig = {
-      model: config.model,
-      modelLabel: config.modelLabel,
       defaultEffort: config.defaultEffort,
+      engines: Object.fromEntries(
+        ENGINES.map((engine) => [
+          engine,
+          { available: config.engines[engine].apiKey !== null, model: config.engines[engine].model },
+        ]),
+      ) as AppConfig['engines'],
+      allowModelOverride: config.allowModelOverride,
     };
     res.json(body);
   });
@@ -84,7 +91,12 @@ async function startServer(): Promise<void> {
 
   httpServer.listen(config.port, config.host, () => {
     const shownHost = config.host === '0.0.0.0' ? 'localhost' : config.host;
-    console.log(`Prompt Refiner running at http://${shownHost}:${config.port}  (model: ${config.model})`);
+    const engines = ENGINES.map((engine) =>
+      config.engines[engine].apiKey !== null
+        ? `${ENGINE_INFO[engine].label}: ${config.engines[engine].model}`
+        : `${ENGINE_INFO[engine].label}: off (${ENGINE_INFO[engine].keyEnv} not set)`,
+    );
+    console.log(`Prompt Refiner running at http://${shownHost}:${config.port}\n  ${engines.join('\n  ')}`);
   });
 }
 

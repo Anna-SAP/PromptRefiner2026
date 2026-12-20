@@ -1,32 +1,61 @@
 # Prompt Refiner 2026 · 提示词精炼
 
-把一段粗糙的想法，精炼成一条聚焦、现代的提示词。由 **Anthropic Claude Fable 5.2** 驱动。
+把一段粗糙的想法，精炼成一条聚焦、现代的提示词。执行精炼的 AI 引擎可以在 **Anthropic Claude**（默认，`claude-fable-5-2`）、**Google Gemini** 和 **OpenAI** 之间切换。
 
-本项目是 [WorkRemix-Prompt-Refiner](https://github.com/Anna-SAP/WorkRemix-Prompt-Refiner-) 的重构版：底层模型从 Google Gemini 迁移到 Anthropic Claude，保留了原应用的全部核心体验，并对架构做了现代化改造。
+本项目是 [WorkRemix-Prompt-Refiner](https://github.com/Anna-SAP/WorkRemix-Prompt-Refiner-) 的重构版：底层模型从 Google Gemini 迁移到 Anthropic Claude，保留了原应用的全部核心体验，并对架构做了现代化改造；之后又加入了可选的 Gemini 和 OpenAI 引擎（见下文「AI 引擎」）。
 
 ## 在线使用
 
 **<https://anna-sap.github.io/PromptRefiner2026/>**
 
-在线版是纯静态页面，没有后端。首次使用时点击右上角 **Add API Key**，填入你自己的 [Anthropic API Key](https://console.anthropic.com/settings/keys) 即可：
+在线版是纯静态页面，没有后端。先在页头的 **Engine** 菜单里选好引擎，再点右上角的 **API Key** 按钮（没有 Key 时显示 **No API Key**），填入你自己在该引擎的 API Key：
 
-- Key 只保存在你的浏览器里，只会发送给 Anthropic API，费用计入你自己的 Anthropic 账户。
-- 默认关闭标签页即清除；勾选「Remember on this device」才会长期保存。公用电脑请不要勾选。
-- 仓库和构建产物中不包含任何 Key。页面带有内容安全策略（CSP），只允许连接 `api.anthropic.com`。
+| 引擎 | 获取 Key | 计费 |
+| --- | --- | --- |
+| Anthropic | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) | 计入你的 Anthropic API 账户 |
+| Gemini | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | 计入该 Key 所属的 Google 项目 |
+| OpenAI | [platform.openai.com/settings/organization/api-keys](https://platform.openai.com/settings/organization/api-keys) | 计入你的 OpenAI API 账户。**ChatGPT 订阅（包括 Plus）不含 API 额度**，需要在 OpenAI API 平台单独充值 |
+
+- 三个引擎的 Key 各自保存、各自清除，互不影响。按钮上的绿点、对话框的标题、「获取 Key」链接、保存和删除，都只针对当前选中的引擎；没有 Key 时明确显示「Not set」。
+- 旧版本（只有 Anthropic 时）保存的 Key 不需要任何操作，自动就是 Anthropic 的 Key。
+- 每个 Key 只保存在你的浏览器里，只会发送给它自己那家的 API。默认关闭标签页即清除；勾选「Remember on this device」才会长期保存。公用电脑请不要勾选。
+- 仓库和构建产物中不包含任何 Key。页面带有内容安全策略（CSP），只允许连接 `api.anthropic.com`、`generativelanguage.googleapis.com` 和 `api.openai.com`。
 
 ## 两种运行方式
 
 | | 在线版（GitHub Pages） | 自托管（本仓库的 Express 服务） |
 | --- | --- | --- |
-| 后端 | 无，浏览器直连 Anthropic API | Express 代理 |
-| API Key | 每位用户在页面中填写自己的 | 服务端 `.env` 中配置一个，用户无需填写 |
-| 适合 | 个人使用、公开分享 | 团队内部共用一个 Key |
+| 后端 | 无，浏览器直连所选引擎的 API | Express 代理 |
+| API Key | 每位用户在页面中为要用的引擎填写自己的 Key | 服务端 `.env` 中按引擎配置，用户无需填写 |
+| 没有 Key 的引擎 | 可以选中，按 Refine 时会先请你填写 | 菜单里标注「no key」，不能选；其他引擎照常可用 |
+| 适合 | 个人使用、公开分享 | 团队内部共用 Key |
 
-两种方式共用同一套请求构建、元提示词和输出解析代码（`shared/`），行为一致。
+两种方式共用同一套请求构建、元提示词和输出解析代码（`shared/`），行为一致，三个引擎在两种方式下都可用。
+
+## AI 引擎
+
+页头的 **Engine** 菜单决定由谁来执行精炼。旁边的标签 `Powered by <模型 ID>` 显示所选引擎实际使用的模型 ID；切换引擎或修改模型 ID 后立即更新，刷新页面后保持不变。
+
+| 引擎 | 默认模型 ID | 调用的 API | 思考深度对应的参数 |
+| --- | --- | --- | --- |
+| Anthropic（默认） | `claude-fable-5-2` | Messages API | `output_config.effort` |
+| Gemini | `gemini-helium` | Interactions API（`POST /v1beta/interactions`） | `generation_config.thinking_level` |
+| OpenAI | `gpt-6.3-astra` | Responses API（`POST /v1/responses`） | `reasoning.effort` |
+
+- **Gemini 默认模型的依据**：Google 官方文档 [Latest Gemini models](https://ai.google.dev/gemini-api/docs/latest-model)（2026-12-20 查阅）把 `gemini-helium` 列为默认的通用模型和建议的起点；它是稳定版，免费和付费层级都可用，支持 low / medium / high 三档思考深度。
+- **修改模型 ID**：点 `Powered by …` 标签，输入该引擎的任意模型 ID（例如 `claude-opus-5-5`、`gemini-4-carbon`）；留空即恢复默认。每个引擎各记各的模型 ID，保存在浏览器里。模型是否存在由该引擎的 API 判断，不存在时会明确报错。
+- **引擎不是目标模型**。引擎是「谁来改写」；输入框下方的 Target 是「改写后的提示词要交给谁」，决定元提示词使用哪套规则。两者互不影响：任何引擎都可以为任何目标模型精炼。它们在请求里是不同的字段（`engine` / `model` 与 `targetModel`），分别校验，历史记录里也分开保存。
+- **选哪家就只调用哪家**。应用不会在失败时自动换到另一家引擎，也不会自动改用另一家重试，因为那会在你不知情时产生另一家的费用。失败时会明确报错（Key 无效、余额或配额用完、限流、模型不存在等），并提示可以在 Engine 菜单里手动切换。
+- **各引擎的差异**：
+  - 图片：三家的默认模型都支持图片输入。如果你换成了不支持图片的模型，该引擎的 API 会拒绝请求，页面显示它给出的原因。
+  - 推理摘要：三家都会在思考时流式返回摘要。OpenAI 只对已验证的组织提供推理摘要；未验证时，应用会向 OpenAI 用同一个 Key、同一个模型再发一次不带摘要的请求（被拒绝的那次没有生成任何内容，不会重复计费），结果正常返回，只是不显示思考过程。模型不返回摘要时同样只是不显示。
+  - 提示词缓存：Anthropic 由应用显式标记缓存位置；Gemini 和 OpenAI 自动缓存重复的前缀。结果下方的用量一行按各家 API 返回的数字显示。
+  - 数据保留：对 Gemini 和 OpenAI 的请求都带 `store: false`，不把草稿存进它们的「已存储会话」。
+  - Anthropic 的拒答回退（`fallbacks`）只在 Anthropic 内部换用它推荐的模型，不涉及其他引擎。
 
 ## 本地运行（自托管模式）
 
-需要 Node.js 20.12 或更高版本，以及一个 [Anthropic API Key](https://console.anthropic.com/)。
+需要 Node.js 20.12 或更高版本，以及至少一个引擎的 API Key（[Anthropic](https://console.anthropic.com/settings/keys)、[Gemini](https://aistudio.google.com/apikey) 或 [OpenAI](https://platform.openai.com/settings/organization/api-keys)）。
 
 ```bash
 npm install
@@ -36,13 +65,13 @@ npm install
 cp .env.example .env
 ```
 
-在 `.env` 里填入 `ANTHROPIC_API_KEY`，然后启动：
+在 `.env` 里填入要用的引擎的 Key（`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`OPENAI_API_KEY`，不必三个都填），然后启动：
 
 ```bash
 npm run dev
 ```
 
-打开 <http://localhost:3000>。API Key 只存在于服务端，不会发送到浏览器。
+打开 <http://localhost:3000>。API Key 只存在于服务端，不会发送到浏览器。缺哪家的 Key 就只停用哪家：服务照常启动，启动日志会列出每个引擎是否可用。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -51,7 +80,7 @@ npm run dev
 | `npm start` | 生产模式：先 `npm run build`，再用它提供服务 |
 | `npm run build:pages` | 构建在线版（纯静态、浏览器直连）到 `dist/` |
 | `npm run typecheck` | TypeScript 类型检查 |
-| `npm test` | 单元测试（输出解析器、rationale 解析、会话引用、规则目录、请求校验、历史记录的存储与迁移），以及评测的自检（见下文「评测」） |
+| `npm test` | 单元测试（输出解析器、rationale 解析、会话引用、规则目录、请求校验、引擎目录、Gemini 和 OpenAI 的请求与流式解析及错误翻译、服务端按引擎读取配置、各引擎 Key 的存取、历史记录的存储与迁移及引擎标注），以及评测的自检（见下文「评测」） |
 | `npm run eval` | 离线评测：不需要 Key、不调用 API，逐条输出黄金用例的结果和原因 |
 | `npm run eval:live` | 在线评测：用真实模型精炼每条黄金用例并逐条判定（需要 `ANTHROPIC_API_KEY`，每条用例一次付费请求） |
 | `npm run check:links` | 联网检查规则目录里每条文档链接（Anthropic、Google 和 OpenAI 的文档）：页面可访问，且存在对应章节锚点和标题 |
@@ -60,15 +89,15 @@ npm run dev
 ## 功能
 
 - **提示词精炼**：流式输出，分为「Analysis（改了什么）」和「Refined Prompt（可直接复制）」两部分，下方另有只供核对的「Why these changes」。
-- **目标模型**：选择精炼后的提示词要交给哪个模型——Claude Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Gemini 4（Carbon / Neon / Argon / Hydrogen）/ GPT-6.3 Astra / Generic（通用）。选定后，元提示词换用该模型官方资料里的规则（见下文「按目标模型区分的规则」），不只是换个标签。它与页头的「Powered by …」（执行精炼的模型，始终是 Claude）是两回事。
+- **目标模型**：选择精炼后的提示词要交给哪个模型——Claude Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Gemini 4（Carbon / Neon / Argon / Hydrogen）/ GPT-6.3 Astra / Generic（通用）。选定后，元提示词换用该模型官方资料里的规则（见下文「按目标模型区分的规则」），不只是换个标签。它与页头的引擎和「Powered by …」（执行精炼的引擎及其模型，见上文「AI 引擎」）是两回事。
 - **改动依据（rationale）**：每处改动列出四项——改了什么、依据哪条规则、来源（官方文档的章节链接，或视频的时间段链接加转录原话）、适用哪个模型。这一块只在界面上显示，「Copy Prompt」和「Copy Full Text」都不包含它。
 - **用量与缓存命中**：每次精炼完成后，结果下方显示本次输入、输出的 token 数，以及输入中有多少是从提示词缓存读取的。元提示词对同一目标模型的每次请求都相同，所以连续精炼时应当大部分命中缓存；缓存读取按普通输入价格的一小部分计费。历史记录不保存这一行。
 - **多模态图片**：点击选择、粘贴或拖拽图片作为参考。过大的图片会在浏览器内自动缩小到 2000px 以内。
 - **引用之前的优化会话**（可选）：点击输入框下方的「Add Reference Session」，从历史记录中勾选一条或多条（最多 5 条）之前的优化会话作为基础。精炼时，所选会话的原始输入、Analysis 和 Refined Prompt 会连同本次新输入（文本和图片）一起交给模型，由它综合给出一份完整的最终提示词。新输入可以是新的草稿，也可以只是一句修改说明（如「改成表格输出」）；新输入与之前的会话冲突时以新输入为准，较晚的会话优先于较早的。「Why these changes」和推理摘要不会传给模型。仍然需要有新的文本或图片才能精炼。所选会话合计上限 100,000 字符。
-- **历史记录**：保存在浏览器本地的 IndexedDB 里，只在本机，不上传服务器。**没有条数上限**：每一次精炼都会保留，直到你自己删除或清空。历史面板和「Add Reference Session」每次列出最新的 50 条，点按钮可继续加载更早的记录；搜索覆盖全部记录。支持单条删除、清空、导出与导入 JSON（导入同样不截断）。引用了之前会话的记录会标注「Built on N earlier session(s)」，重新打开时会恢复仍然存在的引用。第一次保存后，应用会向浏览器申请持久存储，以免磁盘紧张时被浏览器自动清理（Chrome 和 Safari 自行决定，Firefox 会询问一次）。如果浏览器不允许存储或空间不足，结果下方和历史面板会明确提示：没能保存的记录保留到关闭标签页为止，可以先导出，下一次精炼时会再试着保存。
-- **思考过程摘要**：Claude 思考时实时显示推理摘要，等待不再是空白。
-- **思考深度**：Quick / Balanced / Deep 三档，对应 Claude 的 `effort` 参数（low / medium / high）。Deep（high）是 Anthropic 对 Claude Fable 5.2 的官方推荐起点；Balanced（medium）仍是本工具的日常默认。effort 决定 Claude 思考多少，不改变结果的长度。选择器下方会显示当前档位的一句说明，鼠标悬停或键盘聚焦到其他档位时可预览其说明。不论目标模型是哪个，精炼都由 Claude 完成，所以这里的 effort 始终是 Claude 的；目标选 Gemini 4 或 GPT-6.3 Astra 时，选择器下方会注明这一点，并说明目标模型自己的 `thinking_level` / reasoning effort 要在调用它的 API 请求里设置。
-- **随时停止**：生成中可中断，服务端会同步取消对 Claude 的请求，不再继续计费。
+- **历史记录**：保存在浏览器本地的 IndexedDB 里，只在本机，不上传服务器。每条记录标注当时使用的引擎和模型（如 `OpenAI · gpt-6.3-astra`），也可以按它搜索；加入引擎选择之前保存的记录标为 Anthropic，更早的 Gemini 时代记录没有这项信息，照常显示。Key 不会写进历史记录。**没有条数上限**：每一次精炼都会保留，直到你自己删除或清空。历史面板和「Add Reference Session」每次列出最新的 50 条，点按钮可继续加载更早的记录；搜索覆盖全部记录。支持单条删除、清空、导出与导入 JSON（导入同样不截断）。引用了之前会话的记录会标注「Built on N earlier session(s)」，重新打开时会恢复仍然存在的引用。第一次保存后，应用会向浏览器申请持久存储，以免磁盘紧张时被浏览器自动清理（Chrome 和 Safari 自行决定，Firefox 会询问一次）。如果浏览器不允许存储或空间不足，结果下方和历史面板会明确提示：没能保存的记录保留到关闭标签页为止，可以先导出，下一次精炼时会再试着保存。
+- **思考过程摘要**：模型思考时实时显示推理摘要，等待不再是空白（引擎不返回摘要时不显示，见上文「AI 引擎」）。
+- **思考深度**：Quick / Balanced / Deep 三档，对应所选引擎的思考参数（low / medium / high）：Anthropic 的 `effort`、Gemini 的 `thinking_level`、OpenAI 的 `reasoning.effort`。Deep（high）是 Anthropic 对 Claude Fable 5.2 的官方推荐起点（这句提示只在选 Anthropic 时显示）；Balanced（medium）仍是本工具的日常默认。effort 决定模型思考多少，不改变结果的长度。选择器下方会显示当前档位的一句说明，鼠标悬停或键盘聚焦到其他档位时可预览其说明。这里的 effort 始终是执行精炼的引擎的；目标选 Gemini 4 或 GPT-6.3 Astra 时，选择器下方会注明这一点，并说明目标模型自己的 `thinking_level` / reasoning effort 要在调用它的 API 请求里设置。
+- **随时停止**：生成中可中断，服务端会同步取消对所选引擎的请求，不再继续计费。
 - 快捷键 `Ctrl/⌘ + Enter` 提交。
 
 ## 相比原版的变化
@@ -162,7 +191,7 @@ npm run dev
 | — | 新增 `gemini-sampling-settings`：删掉 temperature / top_p / top_k 的设定，并说明 Gemini 4 会忽略它们 | Get started with Gemini 4 › Sampling parameters |
 
 - Google AI Studio 的文档页对不带浏览器 Accept 头的请求返回 Markdown 源文，锚点写在标题后的 `{#…}` 里（早先是 `{% id="…" %}`）；`npm run check:links` 这几种格式都认。浏览器打开时，这些 id 就是页面上标题的锚点。
-- 执行精炼的模型仍是 Claude；选 Gemini 4 只改变元提示词里的规则部分，不会调用 Google 的 API。
+- 目标模型选 Gemini 4 只改变元提示词里的规则部分，不决定调用哪家的 API；由谁执行精炼取决于页头的 Engine（见上文「AI 引擎」）。
 
 **GPT-6.3 Astra 的规则**
 
@@ -183,7 +212,7 @@ npm run dev
 - OpenAI 把这五段摘录定位为「需要调整某项具体行为时的起点」，所以 `astra-independent-judgment`、`astra-progress-updates`、`astra-writing-for-others`、`astra-animation` 都只在草稿涉及对应行为时才用，不会给每个提示词都加上；Codex 摘录里「大约每 60 秒更新一次」这类具体数字不会抄进提示词。
 - 演讲规则和 Anthropic 针对 Claude 的写法（XML 标签、`<example>` 标签、角色句、强调词等）不用于这个目标：OpenAI 的指南没有为这个模型谈到这些。Anthropic 的「长文档放前面」也不用：OpenAI 对指令和长材料的位置有自己的说法，由 `astra-long-context` 处理。草稿里互相矛盾的句子仍按元提示词的通用做法处理，标为 `refiner-edit`。
 - OpenAI 页面上的章节锚点带有模型名和点号（如 `#gpt-6.3-astra-task-completion`）；`npm run check:links` 会核对这些锚点和章节标题。
-- 执行精炼的模型仍是 Claude；选 GPT-6.3 Astra 只改变元提示词里的规则部分，不会调用 OpenAI 的 API。
+- 目标模型选 GPT-6.3 Astra 只改变元提示词里的规则部分，不决定调用哪家的 API；由谁执行精炼取决于页头的 Engine（见上文「AI 引擎」）。
 
 **架构**
 
@@ -191,7 +220,7 @@ npm run dev
 - Tailwind 从 CDN 运行时改为 v4 构建时编译，去掉了 importmap 和外部脚本依赖。
 - 状态逻辑抽成 Hooks：`useRefine`、`useHistory`、`useImageAttachments`。
 - 流式渲染按动画帧合并更新，长输出不再逐 token 触发重渲染。
-- 服务端校验请求（图片格式、大小、数量），并把上游错误翻译成可操作的提示（未配置 Key、限流、模型不可用等）。
+- 服务端校验请求（图片格式、大小、数量、引擎和模型 ID），并把上游错误翻译成可操作的提示（未配置 Key、余额或配额用完、限流、模型不可用等）。
 - 开发服务器默认只监听 `127.0.0.1`，避免把带 Key 的接口暴露到局域网。
 
 历史记录沿用原来的字段，旧版保存的 Markdown 格式记录仍能正确显示。之前保存在 `localStorage`（键名 `prompt_refiner_history`）里的记录，会在新版第一次打开时原样迁移到 IndexedDB：id、时间、`basedOn` 引用都不变。逐条读回核对一致后才删除旧副本；迁移失败时旧副本原地保留，下次打开再试。
@@ -254,7 +283,7 @@ npm run eval:live
 | `--repeat <n>` | 在线：每条用例跑 n 次，看结果是否稳定（模型输出有随机性） |
 | `--concurrency <n>` / `--model <id>` / `--effort <档位>` | 在线：并发数、精炼模型、思考深度（默认取 `REFINER_MODEL` / `REFINER_EFFORT`，否则用应用默认值） |
 
-在线模式和服务端一样从环境变量或 `.env` 读取 `ANTHROPIC_API_KEY`。评测代码不读取、不打印、不保存 Key 的值；控制台输出和结果文件都会先经过脱敏，测试覆盖了这一点。
+在线模式和服务端一样从环境变量或 `.env` 读取 `ANTHROPIC_API_KEY`。在线评测只使用 Anthropic 引擎：黄金用例的基线是按它录制的，Gemini 和 OpenAI 引擎不在评测范围内。评测代码不读取、不打印、不保存 Key 的值；控制台输出和结果文件都会先经过脱敏，测试覆盖了这一点。
 
 每条用例输出一行状态，失败时下面逐项列出未通过的检查和原因：
 
@@ -299,15 +328,23 @@ npm run eval:live
 
 ## 配置（自托管模式）
 
-全部通过环境变量（或 `.env`）设置，见 [.env.example](.env.example)。`.env` 已被 `.gitignore` 排除，请勿提交。
+全部通过环境变量（或 `.env`）设置，见 [.env.example](.env.example)。`.env` 已被 `.gitignore` 排除，请勿提交。Key 不会发送到浏览器，也不会写进日志：服务端记录错误时会先把所有已配置的 Key 替换掉。
+
+在线版构建时可用对应的 `VITE_REFINER_MODEL` / `VITE_REFINER_GEMINI_MODEL` / `VITE_REFINER_OPENAI_MODEL` 改默认模型，用 `VITE_ANTHROPIC_BASE_URL` / `VITE_GEMINI_BASE_URL` / `VITE_OPENAI_BASE_URL` 改 API 地址（CSP 随之调整）。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | — | 必填 |
-| `REFINER_MODEL` | `claude-fable-5-2` | 例如换成 `claude-opus-5-5` 以降低成本 |
+| `ANTHROPIC_API_KEY` | — | Anthropic 引擎的 Key。三个 Key 至少填一个；缺哪个就只停用哪个引擎，不影响其他引擎和服务启动 |
+| `GEMINI_API_KEY` | — | Gemini 引擎的 Key（也接受 `GOOGLE_API_KEY`） |
+| `OPENAI_API_KEY` | — | OpenAI 引擎的 Key（OpenAI API 平台的 Key；ChatGPT 订阅不含 API 额度） |
+| `REFINER_MODEL` | `claude-fable-5-2` | Anthropic 引擎的默认模型，例如换成 `claude-opus-5-5` 以降低成本 |
+| `REFINER_GEMINI_MODEL` | `gemini-helium` | Gemini 引擎的默认模型 |
+| `REFINER_OPENAI_MODEL` | `gpt-6.3-astra` | OpenAI 引擎的默认模型 |
+| `REFINER_ALLOW_MODEL_OVERRIDE` | `on` | 设为 `off` 后，页面不能修改模型 ID，只用上面配置的模型 |
 | `REFINER_EFFORT` | `medium` | 浏览器未选择时的默认思考深度 |
-| `REFINER_MAX_TOKENS` | `64000` | 单次请求的输出上限（思考 + 回答） |
-| `REFINER_FALLBACKS` | `default` | 设为 `off` 关闭拒答回退 |
+| `REFINER_MAX_TOKENS` | `64000` | 单次请求的输出上限（思考 + 回答）；超过某引擎 API 上限时按该引擎的上限发送 |
+| `REFINER_FALLBACKS` | `default` | 仅 Anthropic：设为 `off` 关闭拒答回退 |
+| `ANTHROPIC_BASE_URL` / `GEMINI_BASE_URL` / `OPENAI_BASE_URL` | 各家的公开 API | 把某个引擎的请求改发到网关 |
 | `PORT` / `HOST` | `3000` / `127.0.0.1` | 生产模式下 `HOST` 默认为 `0.0.0.0` |
 
 ## 使用 Claude Fable 5.2 的注意事项
@@ -322,26 +359,30 @@ npm run eval:live
 shared/           服务端与浏览器共用
   prompt.ts       元提示词（基础部分 + 按目标模型生成的规则部分）与用户消息的构建
   rules.ts        规则目录：每条规则的文本、来源（Anthropic、Google 或 OpenAI 文档的章节锚点，或演讲时间段与原话）、适用模型；各目标模型用哪些规则
-  refine.ts       调用 Claude Messages API 的唯一入口（流式）
+  engines.ts      引擎目录：三个引擎的名称、默认模型、环境变量名、API 地址、获取 Key 的链接
+  refine.ts       Anthropic 引擎：调用 Claude Messages API（流式）
+  refineGemini.ts Gemini 引擎：调用 Gemini Interactions API（流式）
+  refineOpenAI.ts OpenAI 引擎：调用 OpenAI Responses API（流式）
+  engineHttp.ts   Gemini 和 OpenAI 引擎共用的流式 HTTP 请求与错误类型（不依赖 SDK，服务端和浏览器通用）
   protocol.ts     请求、事件类型与限制
   validate.ts     请求校验
-  errors.ts       SDK 错误到用户提示的映射
+  errors.ts       各引擎的错误到用户提示的映射
   parseOutput.ts  把模型输出解析为 analysis + prompt（支持流式与旧格式）
   parseRationale.ts  把 <rationale> 块从回答末尾切下并解析为逐条改动（只用于界面显示）
   references.ts   把历史记录里的一次会话转成可供后续精炼引用的内容（草稿 + analysis + prompt）
   defaults.ts     默认模型、思考深度、目标模型、输出上限
 server/           自托管模式
   index.ts        Express 启动；开发时挂载 Vite，生产时提供 dist/
-  refine.ts       POST /api/refine：以 SSE 流式返回
-  config.ts       环境变量
+  refine.ts       POST /api/refine：把请求交给所选的那一个引擎，以 SSE 流式返回
+  config.ts       环境变量（每个引擎各自的 Key、模型和 API 地址）
 src/
   App.tsx
-  components/     Header、HistorySidebar、ImageUploader、ReferencePicker、ReferenceChips、RefineOutput、RationalePanel、TargetSelect、EffortSelect、ApiKeyDialog
-  hooks/          useRefine、useHistory、useImageAttachments、useApiKey、useAppConfig、useCopy
+  components/     Header、HistorySidebar、ImageUploader、ReferencePicker、ReferenceChips、RefineOutput、RationalePanel、TargetSelect、EffortSelect、ApiKeyDialog、ModelDialog
+  hooks/          useRefine、useHistory、useImageAttachments、useApiKey、useAppConfig、useEngine、useCopy
   lib/
     refineClient.ts   按构建模式选择传输方式；自托管模式的 SSE 客户端
-    directClient.ts   在线版：浏览器直连 Anthropic API
-    apiKey.ts         在线版：用户 Key 的本地存取
+    directClient.ts   在线版：浏览器直连所选引擎的 API
+    apiKey.ts         在线版：用户 Key 的本地存取，每个引擎一个
     mode.ts           构建模式开关
     images.ts         图片压缩
     sessionLabel.ts   历史会话在列表中的日期与标题显示

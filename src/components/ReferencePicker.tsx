@@ -121,7 +121,7 @@ export default function ReferencePicker({
           </div>
 
           <p className="text-sm leading-relaxed text-slate-400">
-            Pick the refinements this one should build on. Claude reads each one’s draft, analysis and refined prompt
+            Pick the refinements this one should build on. The model reads each one’s draft, analysis and refined prompt
             together with your new input, and writes a single result.
           </p>
 

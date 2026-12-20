@@ -20,6 +20,8 @@ function isHistoryItem(value: unknown): value is HistoryItem {
     typeof item.originalPrompt === 'string' &&
     typeof item.refinedPrompt === 'string' &&
     typeof item.timestamp === 'number' &&
+    // `model` and `engine` are labels only. An entry is kept whatever they
+    // hold; sessionEngine() decides what can be shown of them.
     (item.basedOn === undefined ||
       (Array.isArray(item.basedOn) && item.basedOn.every((id) => typeof id === 'string')))
   );

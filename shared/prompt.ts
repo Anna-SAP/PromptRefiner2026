@@ -1,15 +1,16 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import type { RefineReference, RefineRequest, TargetModel } from './protocol';
+import type { RefineImage, RefineReference, RefineRequest, TargetModel } from './protocol';
 import { REFINER_EDIT_RULE, TARGETS, rulesForTarget } from './rules';
 
 /**
- * The meta-prompt: what Claude is told about the job of refining a prompt.
+ * The meta-prompt: what the refining model is told about the job of refining a
+ * prompt. It is the same whichever engine does the refining.
  *
  * It has two parts. BASE_PROMPT is the same on every request. The target
  * section (buildTargetSection) depends only on the target model the user
  * picked, and holds the rules from that model's prompting guide.
  *
- * Both are written the way they ask Claude to write — goal and reasons first,
+ * Both are written the way they ask the model to write — goal and reasons first,
  * few hard rules, each rule carrying its "why". Both are byte-stable on
  * purpose: that is what lets prompt caching reuse them across requests, so
  * nothing per-request (dates, user names, ids) belongs in here.
@@ -120,9 +121,9 @@ Open the rationale block with exactly this tag: <rationale target="${target}">
 }
 
 /**
- * The system prompt as content blocks. The base block is identical for every
- * target, so it is cached once and shared; the target block is cached per
- * target.
+ * The system prompt as Claude Messages API content blocks. The base block is
+ * identical for every target, so it is cached once and shared; the target
+ * block is cached per target.
  */
 export function buildSystemBlocks(target: TargetModel): Anthropic.Beta.BetaTextBlockParam[] {
   return [
@@ -131,7 +132,11 @@ export function buildSystemBlocks(target: TargetModel): Anthropic.Beta.BetaTextB
   ];
 }
 
-/** The whole meta-prompt for a target as one string, for tests and inspection. */
+/**
+ * The whole meta-prompt for a target as one string: what the Gemini and
+ * OpenAI engines send as their system instruction, and what tests inspect.
+ * It is the text of the two blocks above, so every engine gets the same words.
+ */
 export function buildSystemPrompt(target: TargetModel): string {
   return `${BASE_PROMPT}\n\n${buildTargetSection(target)}`;
 }
@@ -170,25 +175,33 @@ export function buildEarlierSessions(references: RefineReference[]): string {
 export const CLOSING_REQUEST =
   'Based on the material above, refine the draft in <raw_request> as the system prompt describes, and reply with the three blocks it asks for.';
 
+/** One piece of the user turn, in a form no API owns. Each engine turns it into its own content block. */
+export type UserPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'image'; mediaType: RefineImage['mediaType']; data: string };
+
 /**
- * Builds the user turn. Earlier sessions and images come first, then the
- * draft, then the closing request: Claude reads reference material best when
- * it precedes the request that uses it.
+ * The user turn, the same for every engine. Earlier sessions and images come
+ * first, then the draft, then the closing request: the material is read best
+ * when it precedes the request that uses it.
  */
-export function buildUserContent(request: RefineRequest): Anthropic.Beta.BetaContentBlockParam[] {
+export function buildUserParts(request: RefineRequest): UserPart[] {
   const draft = request.inputText.trim() || IMAGE_ONLY_NOTE;
   const references = request.references ?? [];
   return [
-    ...(references.length > 0
-      ? [{ type: 'text', text: buildEarlierSessions(references) } satisfies Anthropic.Beta.BetaTextBlockParam]
-      : []),
-    ...request.images.map(
-      (image): Anthropic.Beta.BetaImageBlockParam => ({
-        type: 'image',
-        source: { type: 'base64', media_type: image.mediaType, data: image.data },
-      }),
-    ),
-    { type: 'text', text: `<raw_request>\n${draft}\n</raw_request>` },
-    { type: 'text', text: CLOSING_REQUEST },
+    ...(references.length > 0 ? [{ kind: 'text', text: buildEarlierSessions(references) } satisfies UserPart] : []),
+    ...request.images.map((image): UserPart => ({ kind: 'image', mediaType: image.mediaType, data: image.data })),
+    { kind: 'text', text: `<raw_request>\n${draft}\n</raw_request>` },
+    { kind: 'text', text: CLOSING_REQUEST },
   ];
+}
+
+/** The user turn as Claude Messages API content blocks. */
+export function buildUserContent(request: RefineRequest): Anthropic.Beta.BetaContentBlockParam[] {
+  return buildUserParts(request).map(
+    (part): Anthropic.Beta.BetaContentBlockParam =>
+      part.kind === 'text'
+        ? { type: 'text', text: part.text }
+        : { type: 'image', source: { type: 'base64', media_type: part.mediaType, data: part.data } },
+  );
 }

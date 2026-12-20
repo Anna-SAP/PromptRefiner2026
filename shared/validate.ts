@@ -1,3 +1,4 @@
+import { ENGINES, isEngineId, isModelId } from './engines';
 import { referenceLength } from './references';
 import {
   LIMITS,
@@ -28,14 +29,22 @@ function decodedSize(base64: string): number {
 
 /**
  * Checks an untrusted request body and returns a clean RefineRequest. Anything
- * the Claude API would reject is caught here, so the user gets a specific
- * message instead of an upstream 400.
+ * the engine's API would reject for its shape is caught here, so the user gets
+ * a specific message instead of an upstream 400.
  */
 export function validateRefineRequest(body: unknown): ValidationResult {
   if (typeof body !== 'object' || body === null) {
     return fail('Request body must be a JSON object.');
   }
-  const { inputText = '', images = [], references = [], effort, targetModel } = body as Record<string, unknown>;
+  const {
+    inputText = '',
+    images = [],
+    references = [],
+    effort,
+    targetModel,
+    engine,
+    model,
+  } = body as Record<string, unknown>;
 
   if (typeof inputText !== 'string') {
     return fail('"inputText" must be a string.');
@@ -60,6 +69,14 @@ export function validateRefineRequest(body: unknown): ValidationResult {
   }
   if (targetModel !== undefined && !isTargetModel(targetModel)) {
     return fail(`"targetModel" must be one of: ${TARGET_MODELS.join(', ')}.`);
+  }
+  if (engine !== undefined && !isEngineId(engine)) {
+    return fail(`"engine" must be one of: ${ENGINES.join(', ')}.`);
+  }
+  // A model ID is the engine's own model, not the target model. Blank means "the default".
+  const cleanModel = typeof model === 'string' ? model.trim() : model;
+  if (cleanModel !== undefined && cleanModel !== '' && !isModelId(cleanModel)) {
+    return fail('The model ID is not valid. Use the ID exactly as the provider lists it, without spaces.');
   }
 
   const cleanImages: RefineImage[] = [];
@@ -119,6 +136,14 @@ export function validateRefineRequest(body: unknown): ValidationResult {
 
   return {
     ok: true,
-    value: { inputText, images: cleanImages, references: cleanReferences, effort, targetModel },
+    value: {
+      inputText,
+      images: cleanImages,
+      references: cleanReferences,
+      effort,
+      targetModel,
+      ...(engine !== undefined ? { engine } : {}),
+      ...(cleanModel ? { model: cleanModel } : {}),
+    },
   };
 }

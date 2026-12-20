@@ -1,12 +1,21 @@
 import { ImagePlus, Loader2, MessageSquarePlus, Square, Wand2 } from 'lucide-react';
 import { type DragEvent, type KeyboardEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { DEFAULT_TARGET } from '../shared/defaults';
-import { type EffortLevel, LIMITS, type TargetModel, isEffortLevel, isTargetModel } from '../shared/protocol';
+import { ENGINE_INFO, type EngineId } from '../shared/engines';
+import {
+  type EffortLevel,
+  LIMITS,
+  type RefineErrorCode,
+  type TargetModel,
+  isEffortLevel,
+  isTargetModel,
+} from '../shared/protocol';
 import { referenceLength, toReference } from '../shared/references';
 import ApiKeyDialog from './components/ApiKeyDialog';
 import BuildStamp, { hasBuildStamp } from './components/BuildStamp';
 import EffortSelect from './components/EffortSelect';
 import Header from './components/Header';
+import ModelDialog from './components/ModelDialog';
 import HistorySidebar from './components/HistorySidebar';
 import ImageUploader, { ADD_ENTRY_CLASS } from './components/ImageUploader';
 import ReferenceChips from './components/ReferenceChips';
@@ -15,6 +24,7 @@ import RefineOutput from './components/RefineOutput';
 import TargetSelect from './components/TargetSelect';
 import { useApiKey } from './hooks/useApiKey';
 import { useAppConfig } from './hooks/useAppConfig';
+import { useEngine } from './hooks/useEngine';
 import { useHistory } from './hooks/useHistory';
 import { useImageAttachments } from './hooks/useImageAttachments';
 import { type RefineResult, useRefine } from './hooks/useRefine';
@@ -44,6 +54,21 @@ function readStoredEffort(): EffortLevel | null {
   }
 }
 
+/**
+ * Failures that are about the engine, its key or its account rather than
+ * about this draft: the ones where using another engine is a way forward.
+ */
+const ENGINE_SIDE_ERRORS: readonly RefineErrorCode[] = [
+  'auth',
+  'quota',
+  'permission',
+  'model_not_found',
+  'rate_limited',
+  'overloaded',
+  'network',
+  'server',
+];
+
 function hasFiles(event: DragEvent): boolean {
   return event.dataTransfer.types.includes('Files');
 }
@@ -56,6 +81,13 @@ export default function App() {
   const [effortChoice, setEffortChoice] = useState<EffortLevel | null>(readStoredEffort);
   const effort = effortChoice ?? appConfig.defaultEffort;
   const [targetModel, setTargetModel] = useState<TargetModel>(readStoredTarget);
+  // The engine that does the refining and its model: not the target model
+  // above, which is the model the refined prompt is written for.
+  const engineChoice = useEngine(appConfig);
+  const { engine } = engineChoice;
+  const engineInfo = ENGINE_INFO[engine];
+  const [isModelDialogOpen, setIsModelDialogOpen] = useState(false);
+  const closeModelDialog = useCallback(() => setIsModelDialogOpen(false), []);
 
   const attachments = useImageAttachments();
   const {
@@ -96,12 +128,14 @@ export default function App() {
   // the result.
   const submittedDraft = useRef('');
   const submittedReferenceIds = useRef<string[]>([]);
+  const submittedEngine = useRef<EngineId>(engine);
   const handleComplete = useCallback(
     ({ output, model }: RefineResult) => {
       const basedOn = submittedReferenceIds.current;
       const entry = addToHistory({
         originalPrompt: submittedDraft.current,
         refinedPrompt: output,
+        engine: submittedEngine.current,
         model,
         ...(basedOn.length > 0 ? { basedOn } : {}),
       });
@@ -114,7 +148,10 @@ export default function App() {
   const isGenerating = refiner.status === 'generating';
   const hasInput = inputText.trim().length > 0 || attachments.images.length > 0;
   const overLimit = inputText.length > LIMITS.maxInputChars;
-  const canRefine = !isGenerating && hasInput && !overLimit && !referencesOverLimit;
+  // Server build: the selected engine has no key on the server. Nothing is
+  // sent, and no other engine is used in its place.
+  const engineOff = appConfig.loaded && !engineChoice.available;
+  const canRefine = !isGenerating && hasInput && !overLimit && !referencesOverLimit && !engineOff;
 
   // Stop takes the place of the Refine button, so the second click of an
   // accidental double-click would land on it and cancel the request at once.
@@ -126,8 +163,13 @@ export default function App() {
   const submit = () => {
     submittedDraft.current = inputText;
     submittedReferenceIds.current = referencedSessions.map((session) => session.id);
+    submittedEngine.current = engine;
     startedAt.current = performance.now();
     void refiner.refine({
+      engine,
+      // Only a model ID the user typed is sent. Without one, the server or the
+      // build decides, which is also what the header shows.
+      ...(engineChoice.customModel ? { model: engineChoice.customModel } : {}),
       inputText,
       images: attachments.images.map((image) => ({
         mediaType: image.mediaType,
@@ -139,8 +181,9 @@ export default function App() {
     });
   };
 
-  // Browser-only build: the user's own key. If Refine is pressed before a key
-  // exists, ask for it, then carry on with the refinement they asked for.
+  // Browser-only build: the user's own keys, one per engine. If Refine is
+  // pressed before the selected engine has a key, ask for it, then carry on
+  // with the refinement they asked for.
   const apiKey = useApiKey();
   const [isKeyDialogOpen, setIsKeyDialogOpen] = useState(false);
   const resumeAfterKey = useRef(false);
@@ -149,7 +192,7 @@ export default function App() {
     setIsKeyDialogOpen(false);
   }, []);
   const handleSaveKey = (key: string, remember: boolean) => {
-    apiKey.save(key, remember);
+    apiKey.save(engine, key, remember);
     setIsKeyDialogOpen(false);
     if (resumeAfterKey.current) {
       resumeAfterKey.current = false;
@@ -159,7 +202,7 @@ export default function App() {
 
   const handleRefine = () => {
     if (!canRefine) return;
-    if (DIRECT_MODE && !apiKey.hasKey) {
+    if (DIRECT_MODE && !apiKey.hasKey(engine)) {
       resumeAfterKey.current = true;
       setIsKeyDialogOpen(true);
       return;
@@ -225,6 +268,18 @@ export default function App() {
       .filter(Boolean)
       .join(' · ') || 'Paste or drop images directly';
 
+  // After a failure on the engine's side: say that nothing else was tried,
+  // and that picking another engine is the user's move to make.
+  const failedEngine = ENGINE_INFO[submittedEngine.current].label;
+  const switchHint =
+    refiner.errorCode !== null && ENGINE_SIDE_ERRORS.includes(refiner.errorCode)
+      ? `Only ${failedEngine} was called; no other engine was tried. ${
+          DIRECT_MODE || engineChoice.hasAlternative
+            ? 'To carry on with another one, select it in the Engine menu at the top of the page and press Refine again.'
+            : 'No other engine is set up on this server.'
+        }`
+      : null;
+
   const handleDrop = (event: DragEvent) => {
     if (!hasFiles(event)) return;
     event.preventDefault();
@@ -235,26 +290,44 @@ export default function App() {
   return (
     <div className="relative min-h-dvh bg-dark-bg font-sans text-slate-200 selection:bg-brand-500/30 selection:text-brand-100">
       <Header
-        modelLabel={appConfig.modelLabel}
+        engine={engine}
+        model={engineChoice.model}
+        engines={appConfig.engines}
+        busy={isGenerating}
+        onEngineChange={engineChoice.setEngine}
+        onEditModel={appConfig.allowModelOverride ? () => setIsModelDialogOpen(true) : undefined}
         historyCount={history.length}
         onReset={handleStartOver}
         onOpenHistory={() => setIsHistoryOpen(true)}
-        apiKey={DIRECT_MODE ? { hasKey: apiKey.hasKey, onOpen: () => setIsKeyDialogOpen(true) } : undefined}
+        apiKey={DIRECT_MODE ? { hasKey: apiKey.hasKey(engine), onOpen: () => setIsKeyDialogOpen(true) } : undefined}
       />
 
       {DIRECT_MODE && (
         <ApiKeyDialog
           isOpen={isKeyDialogOpen}
+          engine={engine}
           hasKey={apiKey.hasKey}
-          remembered={apiKey.remembered}
+          remembered={apiKey.remembered(engine)}
           onSave={handleSaveKey}
           onRemove={() => {
-            apiKey.clear();
+            apiKey.clear(engine);
             closeKeyDialog();
           }}
           onClose={closeKeyDialog}
         />
       )}
+
+      <ModelDialog
+        isOpen={isModelDialogOpen}
+        engine={engine}
+        model={engineChoice.model}
+        defaultModel={engineChoice.defaultModel}
+        onSave={(model) => {
+          engineChoice.setModel(engine, model);
+          closeModelDialog();
+        }}
+        onClose={closeModelDialog}
+      />
 
       <ReferencePicker
         isOpen={isPickerOpen}
@@ -347,13 +420,29 @@ export default function App() {
                   wraps inside this column instead of pushing the button down. */}
               <div className="flex min-w-0 flex-[1_1_13rem] flex-col gap-3">
                 <TargetSelect value={targetModel} disabled={isGenerating} onChange={handleTargetChange} />
-                <EffortSelect value={effort} target={targetModel} disabled={isGenerating} onChange={handleEffortChange} />
-                <span className={`text-xs ${overLimit || referencesOverLimit ? 'text-red-400' : 'text-slate-500'}`}>
+                <EffortSelect
+                  value={effort}
+                  engine={engine}
+                  target={targetModel}
+                  disabled={isGenerating}
+                  onChange={handleEffortChange}
+                />
+                <span
+                  className={`text-xs ${
+                    overLimit || referencesOverLimit ? 'text-red-400' : engineOff ? 'text-amber-400' : 'text-slate-500'
+                  }`}
+                >
                   {overLimit
                     ? `Draft is too long (${inputText.length.toLocaleString()} / ${LIMITS.maxInputChars.toLocaleString()} characters)`
                     : referencesOverLimit
                       ? `Referenced sessions are too long together (${referenceChars.toLocaleString()} / ${LIMITS.maxReferenceChars.toLocaleString()} characters). Remove one.`
-                      : inputSummary}
+                      : engineOff
+                        ? `${engineInfo.label} is not set up on this server (${engineInfo.keyEnv} is missing), so it cannot refine. ${
+                            engineChoice.hasAlternative
+                              ? 'Select another engine at the top of the page.'
+                              : 'No other engine is set up either.'
+                          }`
+                        : inputSummary}
                 </span>
               </div>
 
@@ -410,6 +499,8 @@ export default function App() {
                 truncated={refiner.truncated}
                 usage={refiner.usage}
                 notSaved={refiner.status === 'complete' && shownEntryId !== null && unsavedIds.has(shownEntryId)}
+                assistant={engineInfo.assistant}
+                switchHint={switchHint}
               />
             </div>
           </section>

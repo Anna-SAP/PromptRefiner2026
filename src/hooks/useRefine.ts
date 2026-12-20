@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import type { RefineRequest, Usage } from '../../shared/protocol';
+import type { RefineErrorCode, RefineRequest, Usage } from '../../shared/protocol';
 import { streamRefine } from '../lib/refineClient';
 import { RefineError } from '../lib/refineError';
 import type { RefineStatus } from '../types';
@@ -8,9 +8,11 @@ interface RefineState {
   status: RefineStatus;
   /** The model's raw answer so far. */
   output: string;
-  /** Claude's summarized reasoning so far. */
+  /** The model's summarized reasoning so far. Stays empty when the engine sends none. */
   thinking: string;
   error: string | null;
+  /** What kind of failure `error` is; null when it is not one the engine reported. */
+  errorCode: RefineErrorCode | null;
   /** The answer ran into the output-token ceiling. */
   truncated: boolean;
   /** Token counts of the finished request; null until it finishes, and for results from history. */
@@ -22,7 +24,7 @@ type Action =
   | { type: 'append'; text: string; thinking: string }
   | { type: 'finish'; truncated: boolean; usage: Usage | null }
   | { type: 'stop' }
-  | { type: 'fail'; message: string; discardOutput: boolean }
+  | { type: 'fail'; message: string; code: RefineErrorCode | null; discardOutput: boolean }
   | { type: 'show'; output: string }
   | { type: 'reset' };
 
@@ -31,6 +33,7 @@ const initialState: RefineState = {
   output: '',
   thinking: '',
   error: null,
+  errorCode: null,
   truncated: false,
   usage: null,
 };
@@ -54,6 +57,7 @@ function reducer(state: RefineState, action: Action): RefineState {
         ...state,
         status: 'error',
         error: action.message,
+        errorCode: action.code,
         output: action.discardOutput ? '' : state.output,
       };
     case 'show':
@@ -142,6 +146,7 @@ export function useRefine(onComplete: (result: RefineResult) => void) {
       dispatch({
         type: 'fail',
         message: error instanceof RefineError ? error.message : 'Something went wrong. Please try again.',
+        code: error instanceof RefineError ? error.code : null,
         // Text that arrived before a refusal is incomplete by definition.
         discardOutput: error instanceof RefineError && error.code === 'refusal',
       });

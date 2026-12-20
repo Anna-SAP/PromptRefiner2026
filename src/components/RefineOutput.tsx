@@ -16,6 +16,10 @@ interface RefineOutputProps {
   usage: Usage | null;
   /** The result shown could not be saved to history. */
   notSaved: boolean;
+  /** What to call the model that is refining: "Claude", "Gemini" or "GPT". */
+  assistant: string;
+  /** Shown under an error when choosing another engine is a way forward; null otherwise. */
+  switchHint: string | null;
 }
 
 function CopyButton({ text, label, className }: { text: string; label: string; className: string }) {
@@ -53,8 +57,8 @@ function UsageLine({ usage }: { usage: Usage }) {
   );
 }
 
-function ThinkingPanel({ thinking, active }: { thinking: string; active: boolean }) {
-  // Open while Claude is still reasoning, folded away once the answer starts —
+function ThinkingPanel({ thinking, active, assistant }: { thinking: string; active: boolean; assistant: string }) {
+  // Open while the model is still reasoning, folded away once the answer starts —
   // unless the user has chosen for themselves.
   const [userChoice, setUserChoice] = useState<boolean | null>(null);
   const open = userChoice ?? active;
@@ -77,7 +81,7 @@ function ThinkingPanel({ thinking, active }: { thinking: string; active: boolean
         ) : (
           <Brain size={14} className="text-brand-400" aria-hidden />
         )}
-        <span>{active ? 'Claude is thinking…' : 'Reasoning summary'}</span>
+        <span>{active ? `${assistant} is thinking…` : 'Reasoning summary'}</span>
         <ChevronDown size={14} className={`ml-auto transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open && (
@@ -100,6 +104,8 @@ export default function RefineOutput({
   truncated,
   usage,
   notSaved,
+  assistant,
+  switchHint,
 }: RefineOutputProps) {
   const isStreaming = status === 'generating';
   // The rationale block is cut off first. Everything below that reads or
@@ -157,12 +163,12 @@ export default function RefineOutput({
         className="flex-1 overflow-y-auto pr-2"
         aria-busy={isStreaming}
       >
-        {thinking && <ThinkingPanel thinking={thinking} active={isStreaming && !output} />}
+        {thinking && <ThinkingPanel thinking={thinking} active={isStreaming && !output} assistant={assistant} />}
 
         {waitingForFirstToken && (
           <p className="flex items-center gap-2 text-sm text-slate-400">
             <Loader2 size={16} className="animate-spin text-brand-400" aria-hidden />
-            Sending to Claude…
+            Sending to {assistant}…
           </p>
         )}
 
@@ -229,7 +235,10 @@ export default function RefineOutput({
             className="mt-4 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-950/30 p-4 text-sm text-red-300"
           >
             <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
-            <p>{error}</p>
+            <div className="min-w-0 space-y-2">
+              <p className="break-words">{error}</p>
+              {switchHint && <p className="text-red-200/80">{switchHint}</p>}
+            </div>
           </div>
         )}
       </div>
